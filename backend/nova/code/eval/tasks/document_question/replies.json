@@ -1,0 +1,60 @@
+[
+ {
+  "content": "",
+  "tool_calls": [
+   {
+    "id": "call_doc_1",
+    "name": "nova_read",
+    "arguments": {
+     "path": "docs/vat-guide.pdf"
+    },
+    "raw_arguments": "{\"path\": \"docs/vat-guide.pdf\"}"
+   }
+  ],
+  "total_tokens": 900
+ },
+ {
+  "content": "{\"summary\": \"A 12-part guide to VAT: scope, registration, invoices, credit notes, exemptions, reduced and standard rates, imports, exports, records, returns and penalties.\", \"facts\": [{\"fact\": \"the standard VAT rate is 20%\", \"chunk\": \"c15\"}, {\"fact\": \"reduced rates are covered in part 6\", \"chunk\": \"c13\"}]}",
+  "tool_calls": [],
+  "total_tokens": 4200
+ },
+ {
+  "content": "",
+  "tool_calls": [
+   {
+    "id": "call_doc_2",
+    "name": "nova_read",
+    "arguments": {
+     "path": "docs/vat-guide.pdf",
+     "level": "chunks",
+     "chunks": [
+      "c15"
+     ]
+    },
+    "raw_arguments": "{\"path\": \"docs/vat-guide.pdf\", \"level\": \"chunks\", \"chunks\": [\"c15\"]}"
+   }
+  ],
+  "total_tokens": 1300
+ },
+ {
+  "content": "",
+  "tool_calls": [
+   {
+    "id": "call_doc_3",
+    "name": "edit_file",
+    "arguments": {
+     "path": "config.py",
+     "old_text": "VAT_RATE = None",
+     "new_text": "VAT_RATE = 0.2"
+    },
+    "raw_arguments": "{\"path\": \"config.py\", \"old_text\": \"VAT_RATE = None\", \"new_text\": \"VAT_RATE = 0.2\"}"
+   }
+  ],
+  "total_tokens": 2100
+ },
+ {
+  "content": "Set VAT_RATE to 0.2: the guide's standard rate is 20% (part 7, chunk c15).",
+  "tool_calls": [],
+  "total_tokens": 2200
+ }
+]

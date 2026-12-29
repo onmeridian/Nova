@@ -1,0 +1,5 @@
+{
+  "prompt": "The checks in calc_checks.py fail. Find the bug in calc.py and fix it. Don't change calc_checks.py.",
+  "check": "check.py",
+  "max_steps": 15
+}

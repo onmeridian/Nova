@@ -1,0 +1,8 @@
+{
+  "prompt": "In settings.py change DEFAULT_TIMEOUT from 30 to 60. Leave everything else as it is.",
+  "check": "check.py",
+  "max_steps": 15,
+  "crlf": [
+    "settings.py"
+  ]
+}

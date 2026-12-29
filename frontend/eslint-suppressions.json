@@ -1,0 +1,12 @@
+{
+  "src/components/MarkdownMessage.jsx": {
+    "no-misleading-character-class": {
+      "count": 3
+    }
+  },
+  "src/config/env.js": {
+    "no-undef": {
+      "count": 4
+    }
+  }
+}

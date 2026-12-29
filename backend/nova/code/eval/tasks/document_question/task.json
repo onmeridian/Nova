@@ -1,0 +1,5 @@
+{
+  "prompt": "Set VAT_RATE in config.py to the standard VAT rate given in docs/vat-guide.pdf, as a decimal fraction.",
+  "check": "check.py",
+  "max_steps": 10
+}

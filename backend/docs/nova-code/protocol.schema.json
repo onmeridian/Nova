@@ -1,0 +1,104 @@
+{
+  "$defs": {
+    "MessageType": {
+      "enum": [
+        "hello",
+        "welcome",
+        "user.message",
+        "agent.delta",
+        "agent.step",
+        "agent.todo",
+        "session.compacted",
+        "tool.request",
+        "tool.output",
+        "tool.result",
+        "tool.cancel",
+        "driver.attach",
+        "approval.request",
+        "approval.decision",
+        "run.cancel",
+        "run.done",
+        "fs.event",
+        "session.state",
+        "ping",
+        "pong",
+        "error",
+        "turn.stored",
+        "code.rewind.plan",
+        "code.rewind.plan.result",
+        "code.rewind",
+        "code.rewound",
+        "code.commit.suggest",
+        "code.commit.suggestion",
+        "usage"
+      ],
+      "title": "MessageType",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "maxLength": 100,
+      "minLength": 1,
+      "title": "Id",
+      "type": "string"
+    },
+    "payload": {
+      "additionalProperties": true,
+      "title": "Payload",
+      "type": "object"
+    },
+    "seq": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Seq"
+    },
+    "session_id": {
+      "maxLength": 100,
+      "minLength": 1,
+      "title": "Session Id",
+      "type": "string"
+    },
+    "ts": {
+      "format": "date-time",
+      "title": "Ts",
+      "type": "string"
+    },
+    "turn_id": {
+      "anyOf": [
+        {
+          "maxLength": 100,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Turn Id"
+    },
+    "type": {
+      "$ref": "#/$defs/MessageType"
+    },
+    "v": {
+      "title": "V",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "v",
+    "type",
+    "session_id"
+  ],
+  "title": "Envelope",
+  "type": "object"
+}

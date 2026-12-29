@@ -1,0 +1,5 @@
+{
+  "prompt": "Add a function slugify(text) to text_utils.py. It lowercases the text, turns every run of characters that are not letters or digits into a single hyphen, and strips hyphens from both ends. Example: slugify('  Hello, World!  ') == 'hello-world'.",
+  "check": "check.py",
+  "max_steps": 15
+}

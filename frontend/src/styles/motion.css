@@ -1,0 +1,79 @@
+/* Moving between Overview and Chats: shared pieces glide to their new place, the rest fades. */
+.vt-brand { view-transition-name: nova-brand; }
+.vt-sidebar { view-transition-name: nova-sidebar; }
+.vt-compass { view-transition-name: nova-compass; }
+.vt-composer { view-transition-name: nova-composer; }
+
+::view-transition-group(*) { animation-duration: .5s; animation-timing-function: cubic-bezier(.2, .8, .2, 1); }
+/* Changing page: a short cross-fade with a slight rise (withViewTransition skips it under reduced motion) */
+::view-transition-old(root) { animation: 200ms ease both vt-out; }
+::view-transition-new(root) { animation: 200ms ease both vt-in; }
+@keyframes vt-out { to { opacity: 0; } }
+@keyframes vt-in { from { opacity: 0; transform: translateY(6px); } }
+::view-transition-group(nova-composer) { overflow: clip; border-radius: 12px; }
+::view-transition-old(nova-composer), ::view-transition-new(nova-composer) {
+  height: 100%; object-fit: cover; object-position: left top;
+}
+
+/* Opening a conversation */
+.thread-in { animation: thread-in .35s cubic-bezier(.2, .8, .2, 1) backwards; }
+
+/* Every page: the frame fades in and its sections rise one after another */
+.page-in, .page-fade { animation: page-fade .25s ease-out backwards; }
+.page-in > :not(.page), .page-in > .page > *, .rise-group > * { animation: thread-in .45s cubic-bezier(.2, .8, .2, 1) backwards; }
+.page-in > .page > :nth-child(2), .rise-group > :nth-child(2) { animation-delay: .05s; }
+.page-in > .page > :nth-child(3), .rise-group > :nth-child(3) { animation-delay: .1s; }
+.page-in > .page > :nth-child(n + 4), .rise-group > :nth-child(n + 4) { animation-delay: .15s; }
+@keyframes page-fade { from { opacity: 0; } }
+@keyframes thread-in { from { opacity: 0; transform: translateY(10px); } }
+
+/* Lists and card grids arrive one card after another */
+.stagger > * { animation: thread-in .5s cubic-bezier(.2, .8, .2, 1) backwards; animation-delay: calc(min(var(--n, 0), 9) * 45ms + 80ms); }
+.stagger > :nth-child(2) { --n: 1; }
+.stagger > :nth-child(3) { --n: 2; }
+.stagger > :nth-child(4) { --n: 3; }
+.stagger > :nth-child(5) { --n: 4; }
+.stagger > :nth-child(6) { --n: 5; }
+.stagger > :nth-child(7) { --n: 6; }
+.stagger > :nth-child(8) { --n: 7; }
+.stagger > :nth-child(n + 9) { --n: 8; }
+
+/* Agents: a star turns to its next point when its card is hovered */
+.agent-mark svg { transition: transform .45s cubic-bezier(.2, .8, .2, 1); }
+.nova-card:hover .agent-mark svg, .nav-row:hover .agent-mark svg, .side-link:hover .agent-mark svg { transform: rotate(45deg); }
+
+/* Overview: the lines are drawn across once the stars are out */
+.star-map-sky > svg { animation: draw-across 1s .45s cubic-bezier(.6, 0, .2, 1) backwards; }
+@keyframes draw-across { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+
+/* Artifacts: each sketch draws itself */
+.thumb rect { transform-box: fill-box; transform-origin: left; animation: thumb-line .5s cubic-bezier(.2, .8, .2, 1) backwards; animation-delay: calc(var(--i) * 40ms + 200ms); }
+.thumb[data-type='report'] rect { transform-origin: bottom; animation-name: thumb-bar; }
+@keyframes thumb-line { from { transform: scaleX(0); } }
+@keyframes thumb-bar { from { transform: scaleY(0); } }
+
+/* Builder: the dial sweeps round into place */
+.dial-ticks { animation: dial-in .9s cubic-bezier(.2, .8, .2, 1) backwards; }
+@keyframes dial-in { from { opacity: 0; transform: rotate(-60deg); } }
+
+/* Settings: bars fill to what has been used */
+.usage-track > span { transform-origin: left; animation: thumb-line .9s .2s cubic-bezier(.2, .8, .2, 1) backwards; }
+
+/* Conversations: what you send rises from the prompt box, replies fade in */
+.msg-user { animation: msg-send .35s cubic-bezier(.2, .8, .2, 1) backwards; }
+.msg-ai { animation: page-fade .4s ease-out backwards; }
+@keyframes msg-send { from { opacity: 0; transform: translateY(24px) scale(.97); } }
+
+/* Agent welcome: the agent's star forms as you arrive */
+.chat-welcome > .agent-mark svg { animation: star-form .7s cubic-bezier(.2, .8, .2, 1) backwards; }
+
+/* Landing and documentation: sections rise as they are scrolled into view */
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .reveal { animation: reveal linear both; animation-timeline: view(); animation-range: entry 0% cover 22%; }
+    .reveal:nth-child(2) { animation-range-end: cover 25%; }
+    .reveal:nth-child(3) { animation-range-end: cover 28%; }
+    .reveal:nth-child(n + 4) { animation-range-end: cover 31%; }
+  }
+}
+@keyframes reveal { from { opacity: 0; transform: translateY(36px); } to { opacity: 1; transform: none; } }

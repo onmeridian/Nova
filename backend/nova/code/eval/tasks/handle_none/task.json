@@ -1,0 +1,5 @@
+{
+  "prompt": "format_name in names.py crashes when a person has no middle name (middle is None). Make it leave the missing middle name out, so {'first': 'Ada', 'middle': None, 'last': 'Lovelace'} gives 'Ada Lovelace'.",
+  "check": "check.py",
+  "max_steps": 15
+}
