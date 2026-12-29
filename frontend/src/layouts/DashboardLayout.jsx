@@ -44,7 +44,7 @@ export default function DashboardLayout({ children }) {
   const isCode = /^\/code(\/|$)/.test(location.pathname);
   const collapsed = isCode ? codeCollapsed : savedCollapsed;
   const setCollapsed = isCode ? setCodeCollapsed : setSavedCollapsed;
-  const { logout, isAuthenticated, user } = useAuth();
+  const { logout, isAuthenticated, signedOut, user } = useAuth();
 
   // Responsive: auto-collapse on tablet/mobile screens
   useEffect(() => {
@@ -107,7 +107,8 @@ export default function DashboardLayout({ children }) {
   }, [location.pathname, collapsed]);
 
   if (!isAuthenticated) {
-    return <Navigate to="/login" replace />;
+    const from = signedOut ? undefined : location.pathname + location.search + location.hash;
+    return <Navigate to="/login" replace state={{ from }} />;
   }
 
   const handleConfirmLogout = () => {

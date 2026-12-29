@@ -9,7 +9,6 @@ from crewai.tools import BaseTool
 from pydantic import BaseModel, Field
 import azure.cognitiveservices.speech as speechsdk
 from pydub import AudioSegment
-import speech_recognition as sr
 from nova.paths import BACKEND_ROOT
 from nova.storage.shared_files import share_output
 
@@ -59,18 +58,6 @@ def _convert_to_wav(file_path: str) -> str:
 
     except Exception as e:
         raise RuntimeError(f"Audio conversion failed: {e}")
-
-
-def _transcribe_with_speech_recognition(wav_path: str) -> str:
-    """Transcribe WAV audio using the SpeechRecognition library (Google free API)."""
-    recognizer = sr.Recognizer()
-    with sr.AudioFile(wav_path) as source:
-        recognizer.adjust_for_ambient_noise(source, duration=0.5)
-        audio_data = recognizer.record(source)
-
-    logger.info("[STT] Sending audio to Google Speech Recognition API...")
-    text = recognizer.recognize_google(audio_data)
-    return text
 
 
 def _transcribe_with_azure(wav_path: str) -> str:
@@ -204,28 +191,22 @@ class SpeechToTextTool(BaseTool):
             # 3. Convert to WAV if needed
             wav_path = _convert_to_wav(resolved_path)
 
-            # 4. Transcribe — try Azure first, fall back to Google free API
-            transcribed_text = ""
-            engine_used = ""
-
-            azure_key = os.getenv("AZURE_SPEECH_KEY", "")
-            if azure_key:
-                try:
-                    transcribed_text = _transcribe_with_azure(wav_path)
-                    engine_used = "azure_speech"
-                except Exception as azure_err:
-                    logger.warning(f"[STT] Azure Speech failed, falling back to Google: {azure_err}")
-
-            if not transcribed_text:
-                try:
-                    transcribed_text = _transcribe_with_speech_recognition(wav_path)
-                    engine_used = "google_free"
-                except Exception as google_err:
-                    logger.error(f"[STT] Google Speech Recognition failed: {google_err}")
-                    return json.dumps({
-                        "error": f"Transcription failed: {google_err}",
-                        "hint": "Ensure the audio file contains clear speech.",
-                    })
+            # 4. Transcribe with the company's own Azure Speech. Recordings can be
+            # private, so no other service is tried when it fails.
+            if not os.getenv("AZURE_SPEECH_KEY", ""):
+                return json.dumps({
+                    "error": "Transcription is not set up.",
+                    "hint": "An administrator must configure Azure Speech.",
+                })
+            engine_used = "azure_speech"
+            try:
+                transcribed_text = _transcribe_with_azure(wav_path)
+            except Exception as azure_err:
+                logger.error(f"[STT] Azure Speech failed: {azure_err}")
+                return json.dumps({
+                    "error": "Transcription failed: the speech service did not respond correctly.",
+                    "hint": "Try again in a few minutes.",
+                })
 
             if not transcribed_text or not transcribed_text.strip():
                 return json.dumps({

@@ -117,13 +117,14 @@ export default function Composer({
     setUploadedFiles((prev) => prev.filter((_, i) => i !== index));
   };
 
-  const submit = () => {
+  const submit = async () => {
     const text = value.trim();
     if ((!text && uploadedFiles.length === 0) || disabled || isUploading) return;
     const filesForThisMessage = [...uploadedFiles];
     setUploadedFiles([]);
     setUploadError(null);
-    onSend(text, filesForThisMessage);
+    const sent = await onSend(text, filesForThisMessage);
+    if (sent === false) setUploadedFiles(filesForThisMessage);
   };
 
   const onKeyDown = (e) => {

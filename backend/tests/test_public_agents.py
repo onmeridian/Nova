@@ -149,6 +149,12 @@ class MockCollection:
         await self.update_one(query, update)
         return copy_doc(target)
 
+    async def delete_many(self, query: dict):
+        gone = [key for key, doc in self.docs.items() if self._matches(doc, query)]
+        for key in gone:
+            del self.docs[key]
+        return SimpleNamespace(deleted_count=len(gone))
+
     async def delete_one(self, query: dict) -> SimpleNamespace:
         key_to_del = None
         for k, doc in self.docs.items():

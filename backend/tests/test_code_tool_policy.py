@@ -10,20 +10,22 @@ from nova.code.tool_policy import CodeToolPolicy, asks_first
 from nova.tools.catalog.capability_catalog import CapabilityNotFound
 from nova.tools.governance.agent_tool_policy import AgentToolNotAssigned
 from nova.tools.schemas import (
-    ExecutionContext, ExecutionTarget, ExecutionTargetKind, RiskLevel, ToolDefinitionSpec, ToolRef,
-    VersionedCapabilityRef,
+    ExecutionContext, ExecutionTarget, ExecutionTargetKind, RiskLevel, ToolBuilderMetadata, ToolDefinitionSpec,
+    ToolRef, VersionedCapabilityRef,
 )
 
 NOW = datetime(2026, 12, 27, tzinfo=timezone.utc)
 
 
-def spec(operation="list_issues", risk=RiskLevel.SENSITIVE_READ, approval=False, server_version="1.0.0"):
+def spec(operation="list_issues", risk=RiskLevel.SENSITIVE_READ, approval=False, server_version="1.0.0",
+         source="trusted_annotation"):
     return ToolDefinitionSpec(
         category="external_mcp", risk_level=risk, requires_approval=approval,
         input_schema={"type": "object", "properties": {}}, output_schema={"type": "object"},
         execution_target=ExecutionTarget(
             kind=ExecutionTargetKind.EXTERNAL_MCP, operation=operation,
             target_ref=VersionedCapabilityRef(capability_id="linear", version=server_version)),
+        builder_metadata=ToolBuilderMetadata(operation_type="read", inference_source=source),
     )
 
 
@@ -89,6 +91,10 @@ def test_other_names_ask(name):
 def test_stored_risk_still_asks_for_a_read_verb():
     assert asks_first(spec(risk=RiskLevel.WRITE), "get_and_update") is True
     assert asks_first(spec(approval=True), "get_issue") is True
+
+
+def test_a_guessed_read_still_asks():
+    assert asks_first(spec(source="generated"), "get_issue") is True
 
 
 def test_broker_default_resolver_unchanged():

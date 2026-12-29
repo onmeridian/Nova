@@ -29,6 +29,7 @@ import RouteEffects from './components/RouteEffects';
 import DesktopHome from './desktop/DesktopHome';
 import Splash from './desktop/Splash';
 import DesktopAuth from './pages/DesktopAuth';
+import OAuthFinish from './pages/OAuthFinish';
 import { isDesktop, keepsNativeMenu } from './desktop/desktop';
 
 // The desktop app has one front door: sign in through the browser. No password forms.
@@ -78,6 +79,7 @@ export default function App() {
               {/* Public pages with MainLayout */}
               <Route path="/" element={homeElement} />
               <Route path="/desktop-auth" element={<DesktopAuth />} />
+              <Route path="/oauth/finish" element={<OAuthFinish />} />
               <Route path="/documentation" element={<MainLayout><DocumentationPage /></MainLayout>} />
 
               {DesignSystem && <Route path="/design-system" element={<Suspense fallback={null}><DesignSystem /></Suspense>} />}

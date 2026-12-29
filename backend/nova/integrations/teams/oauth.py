@@ -86,8 +86,14 @@ async def create_oauth_flow(
     return flow["auth_uri"]
 
 
-async def complete_oauth_flow(auth_response: dict) -> dict:
-    """Validate OAuth state and exchange the authorization code."""
+async def oauth_return_origin(state: str) -> str | None:
+    """The web app address a sign-in was started from. Leaves the state usable."""
+    record = await get_db()[OAUTH_STATES_COLLECTION].find_one({"_id": state}, {"frontend_origin": 1})
+    return (record or {}).get("frontend_origin")
+
+
+async def complete_oauth_flow(auth_response: dict, user_id: str) -> dict:
+    """Validate OAuth state and exchange the authorization code for the person who started."""
 
     state = auth_response.get("state")
     if not state:
@@ -97,10 +103,13 @@ async def complete_oauth_flow(auth_response: dict) -> dict:
     states = db[OAUTH_STATES_COLLECTION]
 
     # Atomically consume the state to prevent replay.
-    state_record = await states.find_one_and_delete({"_id": state})
+    state_record = await states.find_one_and_delete({"_id": state, "user_id": str(user_id)})
 
     if not state_record:
-        raise ValueError("Invalid, expired, or already-used OAuth state")
+        raise ValueError(
+            "This connection was started by another Nova account, has expired, or was already used. "
+            "Start again from Nova."
+        )
 
     expires_at = state_record["expires_at"]
 

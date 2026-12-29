@@ -13,6 +13,8 @@ import asyncio
 import io
 import logging
 import os
+import time
+import zipfile
 from typing import Any, Dict, Optional, List
 
 logger = logging.getLogger(__name__)
@@ -30,6 +32,26 @@ _SERVICE_MODULES = {
     "speech_service": "nova.integrations.azure_ai.speech_service",
     "vision_service": "nova.integrations.azure_ai.vision_service",
 }
+
+
+# Limits per file, so one upload cannot hold up everyone else
+MAX_UNPACKED_BYTES = 300 * 1024 * 1024   # office files are zip archives that can unpack to far more
+MAX_TABLE_ROWS_READ = 50_000             # per sheet
+MAX_OCR_PAGES = 50                       # reading a scan takes seconds per page
+READ_SECONDS = 60
+
+
+def _unpacks_too_large(data: bytes) -> bool:
+    if not data.startswith(b"PK"):
+        return False
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            return sum(item.file_size for item in archive.infolist()) > MAX_UNPACKED_BYTES
+    except zipfile.BadZipFile:
+        return False   # the reader gives the real error
+
+
+_TOO_LARGE = "This file is too large once unpacked. Split it into smaller files."
 
 
 def _load_service(module_name: str, attr: str):
@@ -191,7 +213,11 @@ def _pymupdf_extract(data: bytes, max_chars: int) -> Optional[Dict[str, Any]]:
         with fitz.open(stream=data, filetype="pdf") as doc:
             page_count = doc.page_count
             pages, empty_pages, running = [], [], 0
+            deadline, stopped = time.monotonic() + READ_SECONDS, False
             for i, page in enumerate(doc):
+                if time.monotonic() > deadline:
+                    stopped = True
+                    break
                 page_text = (page.get_text() or "").strip()
                 if not page_text:
                     empty_pages.append(i + 1)        # likely a scanned page
@@ -208,6 +234,7 @@ def _pymupdf_extract(data: bytes, max_chars: int) -> Optional[Dict[str, Any]]:
         return None
 
     text, kept, truncated = _build_paged_result(pages, max_chars)
+    truncated = truncated or stopped
     return _result(
         text=text,
         engine="pymupdf",
@@ -223,7 +250,7 @@ def _ocr_extract(data: bytes, max_chars: int) -> Optional[Dict[str, Any]]:
     try:
         from nova.tools.builtin.extract_data_from_file import _ocr_fallback
 
-        ocr = _ocr_fallback(data=data) or {}
+        ocr = _ocr_fallback(data=data, page_numbers=range(1, MAX_OCR_PAGES + 1)) or {}
         if not (ocr.get("ocr_text") or "").strip():
             return None
 
@@ -232,6 +259,7 @@ def _ocr_extract(data: bytes, max_chars: int) -> Optional[Dict[str, Any]]:
             for p in ocr.get("ocr_pages") or [] if p["text"]
         ]
         body, kept, truncated = _build_paged_result(pages, max_chars)
+        truncated = truncated or len(ocr.get("ocr_pages") or []) < ocr.get("page_count", 0)
 
         return _result(
             text=body,
@@ -358,6 +386,8 @@ def extract_local_document(data: bytes, filename: str, max_chars: int = 60000,
     try:
         if data.startswith(b"%PDF-") or extension == ".pdf":
             return _extract_pdf(data, max_chars, max_fill_pages)
+        if _unpacks_too_large(data):
+            return _result(status=STATUS_FAILED, error=_TOO_LARGE)
         if extension in {".html", ".htm"}:
             from bs4 import BeautifulSoup
             soup = BeautifulSoup(data, "html.parser")
@@ -422,15 +452,18 @@ def _tabular_extract(data: bytes, filename: str, max_chars: int, max_rows: int) 
 
     lower = filename.lower()
     frames = {}
+    if _unpacks_too_large(data):
+        return _result(engine="pandas", status=STATUS_FAILED, error=_TOO_LARGE)
+    row_limit = MAX_TABLE_ROWS_READ + 1   # one more tells that there were more
 
     try:
         if lower.endswith((".xlsx", ".xls")):
-            excel = pd.read_excel(io.BytesIO(data), sheet_name=None)
+            excel = pd.read_excel(io.BytesIO(data), sheet_name=None, nrows=row_limit)
             frames = {str(name): df for name, df in (excel or {}).items()}
         else:
             separator = "\t" if lower.endswith(".tsv") else None    # None = sniff
             frames = {
-                "data": pd.read_csv(io.BytesIO(data), sep=separator, engine="python", on_bad_lines="skip")
+                "data": pd.read_csv(io.BytesIO(data), sep=separator, engine="python", on_bad_lines="skip", nrows=row_limit)
             }
     except Exception as e:
         return _result(engine="pandas", status=STATUS_FAILED, error=f"Could not parse table: {e}")
@@ -443,6 +476,9 @@ def _tabular_extract(data: bytes, filename: str, max_chars: int, max_rows: int) 
     for name, df in frames.items():
         if df is None or df.empty:
             continue
+        if len(df) > MAX_TABLE_ROWS_READ:
+            df = df.iloc[:MAX_TABLE_ROWS_READ]
+            omitted_rows = True
         rows, cols = df.shape
         metadata["sheets"][name] = {"rows": int(rows), "columns": int(cols)}
         header = (

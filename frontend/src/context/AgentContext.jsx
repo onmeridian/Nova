@@ -12,6 +12,7 @@ export const AgentProvider = ({ children }) => {
   const { isAuthenticated } = useAuth();
   const [agents, setAgents] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState(''); // so a failure does not look like "no agents"
 
   // Local chat state for real-time UI updates (synced with backend on load)
   const [chats, setChats] = useState({});
@@ -64,8 +65,10 @@ export const AgentProvider = ({ children }) => {
         _blueprint: a,
       }));
       setAgents(mapped);
+      setLoadError('');
     } catch (err) {
       console.error('Failed to fetch agents:', err);
+      setLoadError(err?.message || 'Please try again.');
     } finally {
       setLoading(false);
     }
@@ -74,6 +77,17 @@ export const AgentProvider = ({ children }) => {
   useEffect(() => {
     fetchAgents();
   }, [fetchAgents]);
+
+  // After sign-out, nothing of this person's may be left for the next one.
+  useEffect(() => {
+    if (isAuthenticated) return;
+    setAgents([]);
+    setChats({});
+    setActivities({});
+    setSubAgentHistories({});
+    setAgentRuns({});
+    setLoadError('');
+  }, [isAuthenticated]);
 
   // ─── Load chat history from backend ──────────────────
   const loadChatHistory = useCallback(async (agentId) => {
@@ -240,6 +254,7 @@ export const AgentProvider = ({ children }) => {
       agentRuns,
       setAgentRun,
       loading,
+      loadError,
       addAgent,
       deleteAgent,
       clearAgentHistory,

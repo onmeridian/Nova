@@ -8,6 +8,7 @@ import Button from '../Button';
 import MicrosoftSetupPanel from './MicrosoftSetupPanel';
 import Badge from '../Badge';
 import { useMcp } from '../../context/McpContext';
+import { findNewConnection, onOAuthResult } from '../../utils/oauthResult';
 import { apiInspectMcpServer, normalizeMcpTool } from '../../services/api';
 
 export default function McpConnectionModal({
@@ -16,7 +17,7 @@ export default function McpConnectionModal({
   template = null,
   onSuccess = null,
 }) {
-  const { createConnection, startOAuth, fetchConnections } = useMcp();
+  const { connections = [], createConnection, startOAuth, fetchConnections } = useMcp();
 
   // ─── Universal Lifecycle States ──────────────────────────────
   // 'config' | 'oauth_client_input' | 'oauth_authorizing' | 'discovered'
@@ -87,9 +88,11 @@ export default function McpConnectionModal({
   }, [isOpen, template]);
 
   // Clean up timer on unmount
+  const stopResultRef = useRef(null);
   useEffect(() => {
     return () => {
       if (pollTimerRef.current) clearInterval(pollTimerRef.current);
+      stopResultRef.current?.();
     };
   }, []);
 
@@ -168,6 +171,10 @@ export default function McpConnectionModal({
         startPayload.token_endpoint_auth_method = oauthAuthMethod;
       }
 
+      // What exists now, so that only the connection made by this sign-in counts
+      const before = await fetchConnections();
+      const knownIds = new Set([...connections, ...before].map((c) => c.connection_id));
+
       const result = await startOAuth(startPayload);
       const authorizationUrl = result?.authorization_url;
 
@@ -187,7 +194,7 @@ export default function McpConnectionModal({
       popupWindowRef.current = popup;
 
       // Begin polling for the newly created connection
-      startConnectionPolling(name.trim());
+      startConnectionPolling(knownIds);
     } catch (err) {
       console.error('OAuth start failed:', err);
       const errMsg = err?.message || '';
@@ -209,8 +216,22 @@ export default function McpConnectionModal({
   };
 
   // ─── Polling for OAuth Completion ────────────────────────────
-  const startConnectionPolling = (connectionName) => {
+  const startConnectionPolling = (knownIds) => {
     if (pollTimerRef.current) clearInterval(pollTimerRef.current);
+    stopResultRef.current?.();
+
+    // The sign-in window says how it ended; asking the server covers a window in another browser
+    let madeId = null;
+    stopResultRef.current = onOAuthResult('mcp', (outcome) => {
+      if (outcome.status === 'connected') {
+        madeId = outcome.connectionId || null;
+        return;
+      }
+      clearInterval(pollTimerRef.current);
+      stopResultRef.current?.();
+      setError(outcome.message || 'The service could not be connected.');
+      setStep('config');
+    });
 
     const startTime = Date.now();
     const timeoutMs = 10 * 60 * 1000; // 10 minutes
@@ -219,6 +240,7 @@ export default function McpConnectionModal({
       // Check timeout
       if (Date.now() - startTime > timeoutMs) {
         clearInterval(pollTimerRef.current);
+        stopResultRef.current?.();
         setError('OAuth authorization timed out. Please try again.');
         setStep('config');
         return;
@@ -228,16 +250,11 @@ export default function McpConnectionModal({
         const freshList = await fetchConnections();
         const items = Array.isArray(freshList) ? freshList : freshList?.items || [];
 
-        // Match connection by template_ref or name created recently
-        const matched = items.find((c) => {
-          if (template?.capability_id) {
-            return c.template_ref?.capability_id === template.capability_id;
-          }
-          return c.name === connectionName;
-        });
+        const matched = findNewConnection(items, knownIds, madeId);
 
         if (matched) {
           clearInterval(pollTimerRef.current);
+          stopResultRef.current?.();
           if (popupWindowRef.current && !popupWindowRef.current.closed) {
             popupWindowRef.current.close();
           }

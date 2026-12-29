@@ -357,7 +357,9 @@ test('generateEmbedSnippets creates clean production script and iframe embeds', 
   // Verify iframe embed
   assert.ok(iframeSnippet.includes('<iframe'));
   assert.ok(iframeSnippet.includes('src="https://nova.meridian.com/embed"'));
-  assert.ok(!iframeSnippet.includes('pub_live_token_777'), 'Iframe URL must NOT include token');
+  const iframeTag = iframeSnippet.slice(iframeSnippet.indexOf('<iframe'), iframeSnippet.indexOf('</iframe>'));
+  assert.ok(!iframeTag.includes('pub_live_token_777'), 'Iframe URL must NOT include token');
+  assert.ok(iframeSnippet.includes("type: 'SET_TOKEN', token: \"pub_live_token_777\" }, nova"), 'The page must hand the token over');
 
   // Verify zero owner credentials leaked
   const allSnippets = `${scriptSnippet} ${iframeSnippet}`;

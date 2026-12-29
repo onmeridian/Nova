@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 import math
 import secrets
 from typing import Any, Optional
+from urllib.parse import urlsplit
 import uuid
 
 from bson import ObjectId
@@ -42,6 +43,15 @@ logger = get_logger(__name__)
 VISITOR_SESSION_PREFIX = "vsess_"
 VISITOR_SESSION_TTL_HOURS = 24
 PUBLIC_THREAD_TTL_DAYS = 30
+
+
+def _embed_page_origin() -> Optional[str]:
+    """Origin of Nova's web app, which serves the /embed page shown in iframes."""
+    parts = urlsplit(settings.FRONTEND_URL or "")
+    try:
+        return normalize_origin(f"{parts.scheme}://{parts.netloc}")
+    except ValueError:
+        return None
 
 
 class TurnReservationTicket:
@@ -142,13 +152,16 @@ class PublicExecutionBroker:
         Enforces the publication's configured exact-origin policy.
         Returns the normalized origin if allowed, or None if no Origin was provided.
         Rejects forbidden origins with HTTP 403.
+
+        Nova's own /embed page is accepted: inside an iframe the browser reports
+        Nova as the origin, and create_visitor_session checks the site around it.
         """
         if not raw_origin:
             return None
 
         clean = normalize_origin(raw_origin)
         allowed = publication.get("allowed_origins") or []
-        if allowed and clean not in allowed:
+        if allowed and clean not in allowed and clean != _embed_page_origin():
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=f"Origin '{raw_origin}' is not permitted for this publication",
@@ -192,6 +205,7 @@ class PublicExecutionBroker:
         cls,
         token: str,
         raw_origin: Optional[str] = None,
+        embedding_origin: Optional[str] = None,
     ) -> tuple[VisitorSessionResponse, Optional[str]]:
         """
         Issues a short-lived visitor session with server-controlled claims.
@@ -199,6 +213,19 @@ class PublicExecutionBroker:
         """
         publication = await cls.get_active_publication(token)
         allowed_origin = cls.validate_origin(publication, raw_origin)
+        allowed = publication.get("allowed_origins") or []
+        if allowed and allowed_origin and allowed_origin not in allowed:
+            # The request came from Nova's /embed page, so the site showing it
+            # is the one that must be on the publication's list.
+            try:
+                site = normalize_origin(embedding_origin or "")
+            except ValueError:
+                site = ""
+            if site not in allowed:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="This website is not permitted to show this agent",
+                )
 
         # Rate limit session creation per publication to prevent session flooding
         limiter = get_rate_limiter()
@@ -553,24 +580,20 @@ class PublicExecutionBroker:
                 allowed_origin,
             )
 
+        # Retrieve agent blueprint directly without owner identity checks. A link
+        # whose agent was deleted must stop, not answer as a generic stand-in.
+        db = get_db()
+        agent_doc = await db.agents.find_one({"agent_id": session["agent_id"]}) if db is not None else None
+        if not agent_doc:
+            raise HTTPException(
+                status_code=status.HTTP_410_GONE,
+                detail="This agent is no longer available",
+            )
+
         # 4. Atomic daily turn quota reservation
         ticket = await cls.reserve_turn_quota(publication)
 
         try:
-            # Retrieve agent blueprint directly without owner identity checks
-            db = get_db()
-            agent_doc = None
-            if db is not None:
-                agent_doc = await db.agents.find_one({"agent_id": session["agent_id"]})
-
-            if not agent_doc:
-                agent_doc = {
-                    "agent_id": session["agent_id"],
-                    "name": publication.get("appearance", {}).get("agent_title", "Agent"),
-                    "description": "Public Website Agent",
-                    "crew_roles": [],
-                }
-
             # Enforce Default-Deny: Deeply strip all tools, integrations, credentials, and file access
             blueprint = copy.deepcopy(agent_doc)
             blueprint["tools"] = []

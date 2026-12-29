@@ -245,6 +245,22 @@ class AgentRuntimeStore:
         return str(result.inserted_id)
 
     @classmethod
+    async def claim_plan(cls, message: Dict[str, Any]) -> bool:
+        """Use up the one approval of a proposed plan. False if it was already used."""
+        if cls.messages_collection is None:
+            return True
+        result = await cls.messages_collection.update_one(
+            {
+                **{key: message.get(key) for key in (
+                    "thread_id", "user_id", "agent_id", "role", "pair_id", "created_at",
+                )},
+                "metadata.plan_started_at": {"$exists": False},
+            },
+            {"$set": {"metadata.plan_started_at": datetime.utcnow()}},
+        )
+        return result.modified_count == 1
+
+    @classmethod
     async def get_recent_messages(
         cls,
         thread_id: str,

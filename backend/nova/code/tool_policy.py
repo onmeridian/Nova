@@ -11,7 +11,7 @@ from nova.tools.catalog.capability_catalog import CapabilityCatalog, CapabilityN
 from nova.tools.governance.agent_tool_policy import AgentToolNotAssigned
 from nova.tools.governance.schemas import AgentToolGovernance
 from nova.tools.schemas import (
-    CapabilityKind, CapabilityStatus, ExecutionContext, RiskLevel, ToolDefinitionSpec, ToolRef,
+    CapabilityKind, CapabilityStatus, ExecutionContext, ToolDefinitionSpec, ToolRef,
 )
 
 _READ_VERB = re.compile(r"^(?:get|list|search|read|fetch|find)(?:$|[_\-]|(?=[A-Z]))")
@@ -19,8 +19,7 @@ _READ_VERB = re.compile(r"^(?:get|list|search|read|fetch|find)(?:$|[_\-]|(?=[A-Z
 
 def asks_first(spec: ToolDefinitionSpec, remote_name: str) -> bool:
     """Stricter than the stored risk level, which is guessed from words in the description."""
-    return (spec.requires_approval or spec.risk_level in {RiskLevel.WRITE, RiskLevel.DESTRUCTIVE}
-            or not _READ_VERB.match(remote_name))
+    return spec.needs_approval or not _READ_VERB.match(remote_name)
 
 
 async def current_connections(catalog, user_id: str) -> dict[str, dict]:

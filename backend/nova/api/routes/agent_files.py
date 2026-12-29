@@ -29,6 +29,7 @@ from fastapi import APIRouter, HTTPException, Depends, File, Form, UploadFile
 from fastapi.responses import Response
 
 from nova.settings import settings
+from nova.agents.service import remove_knowledge_file
 from nova.files import InputNormalizer, IngestionRejected
 from nova.files.extractors import STATUS_EMPTY, STATUS_FAILED
 from nova.files.jobs import INDEX_KINDS, STATUS_PROCESSING, STATUS_QUEUED, enqueue_index
@@ -392,5 +393,7 @@ async def delete_agent_file(file_id: str, current_user: dict = Depends(get_curre
     if not deleted:
         raise HTTPException(status_code=404, detail="File not found.")
 
+    # An agent that still listed the file would fail on every run
+    await remove_knowledge_file(file_id, user_id)
     emit_audit_event("agent_file_deleted", user_id=user_id, file_id=file_id)
     return {"status": "deleted", "file_id": file_id}

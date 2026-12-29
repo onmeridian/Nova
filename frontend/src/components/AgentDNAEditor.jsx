@@ -8,6 +8,7 @@ import {
 import Badge from './Badge';
 import Button from './Button';
 import { useMcp } from '../context/McpContext';
+import { withoutDuplicateNames } from '../utils/fileNames';
 import { apiUploadFile, apiDeleteAgentFile, apiGetAgentFile } from '../services/api';
 
 /** Helper to persist agent files in localStorage */
@@ -109,7 +110,8 @@ export default function AgentDNAEditor({
   const agentIdentifier = config?.id || config?.agent_id || config?._id || '';
 
   const attachedFiles = useMemo(() => {
-    if (Array.isArray(config?.attached_files) && config.attached_files.length > 0) {
+    // An empty list from the server means "no files", so it wins over this browser's copy.
+    if (Array.isArray(config?.attached_files) && (config.attached_files.length > 0 || agentIdentifier)) {
       return config.attached_files;
     }
     if (Array.isArray(config?.files) && config.files.length > 0) {
@@ -183,10 +185,12 @@ export default function AgentDNAEditor({
       return;
     }
 
-    setDnaFileError(null);
+    const { files: filesToUpload, duplicates } = withoutDuplicateNames(selectedFiles, attachedFiles);
+    setDnaFileError(duplicates.length ? `Already added: ${duplicates.join(', ')}` : null);
+    if (!filesToUpload.length) return;
     setIsUploadingDnaFile(true);
     try {
-      const response = await apiUploadFile(selectedFiles);
+      const response = await apiUploadFile(filesToUpload);
       const newFiles = (response?.files || []).map(f => ({
         file_id: f.file_id,
         name: f.filename || f.name,

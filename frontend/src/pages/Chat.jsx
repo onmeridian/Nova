@@ -17,7 +17,6 @@ import {
   apiGetAgentConfig,
   apiUpdateAgentConfig,
   getTraceWebSocketUrl,
-  apiExportAgentExe,
   apiSubmitToolApproval,
   apiGetToolExecution,
   apiResumeToolExecution,
@@ -50,7 +49,7 @@ import PlanApprovalCard from '../components/chat/PlanApprovalCard';
 import { SkeletonMessage, SkeletonConversationItem, SkeletonChatWorkspace } from '../components/skeleton';
 import ComposerMenu from '../components/ComposerMenu';
 import { STATUS_LABEL, agentStatus } from '../utils/agentStatus';
-import { isPlanApprovalMessage, getPlanDecisionFromHistory } from '../utils/planApprovalUtils';
+import { failedToolResult, isPlanApprovalMessage, getPlanDecisionFromHistory } from '../utils/planApprovalUtils';
 import PublishAgentModal from '../components/PublishAgentModal';
 import PublishArtifactModal from '../components/PublishArtifactModal';
 import { useFileQuota } from '../hooks/useFileQuota';
@@ -125,8 +124,8 @@ export default function Chat({ forcedAgentId = null }) {
   const [agentsDrawer, setAgentsDrawer] = useState(false);
   const [missionClockStart, setMissionClockStart] = useState(null);
   const [nowTick, setNowTick] = useState(() => Date.now());
-  const [exportMenuOpen, setExportMenuOpen] = useState(false);
-  const [exportingKind, setExportingKind] = useState(null);
+  const settingsRequestRef = useRef(0);
+  const savedFileIdsRef = useRef([]);
   const [publishModalOpen, setPublishModalOpen] = useState(false);
   const [artifactDraft, setArtifactDraft] = useState(null);
   const [editingLastQuery, setEditingLastQuery] = useState(false);
@@ -292,8 +291,21 @@ export default function Chat({ forcedAgentId = null }) {
     return source.slice(-10).map(m => `${m.sender === 'user' ? 'User' : 'Agent'}: ${m.text}`).join('\n');
   };
 
+  // The settings form belongs to one agent: close it when another is opened, and
+  // ignore settings that arrive for the agent that was left.
+  useEffect(() => () => {
+    settingsRequestRef.current += 1;
+    setShowDetails(false);
+    setEditedConfig(null);
+    setConfigSaveError(null);
+    setIsLoadingConfig(false);
+  }, [activeAgent?.id]);
+
   const handleOpenSettings = async () => {
     if (!activeAgent?.id) return;
+    const request = ++settingsRequestRef.current;
+    const isStale = () => request !== settingsRequestRef.current;
+    setEditedConfig(null);
     setIsLoadingConfig(true);
     setConfigSaveError(null);
     setShowDetails(true);
@@ -302,13 +314,6 @@ export default function Chat({ forcedAgentId = null }) {
       const res = await apiGetAgentConfig(activeAgent.id);
       const serverConfig = res?.config || res || {};
       const blueprint = activeAgent._blueprint || {};
-
-      const agentId = activeAgent.id || activeAgent.agent_id;
-      let cachedFiles = [];
-      try {
-        const raw = localStorage.getItem(`meridian_agent_files_${agentId}`);
-        if (raw) cachedFiles = JSON.parse(raw);
-      } catch {}
 
       const rawFileIds = (
         serverConfig.attached_file_ids ||
@@ -320,8 +325,8 @@ export default function Chat({ forcedAgentId = null }) {
         []
       );
 
+      // The server's list is the truth: a file kept only in this browser never reached the agent.
       let rawAttachedFiles = (
-        (cachedFiles.length > 0 ? cachedFiles : null) ||
         serverConfig.attached_files ||
         serverConfig.config?.attached_files ||
         blueprint.attached_files ||
@@ -350,14 +355,13 @@ export default function Chat({ forcedAgentId = null }) {
             })
           );
           rawAttachedFiles = hydrated;
-          try {
-            localStorage.setItem(`meridian_agent_files_${agentId}`, JSON.stringify(hydrated));
-          } catch {}
         } catch (e) {
           console.warn('Could not hydrate file metadata:', e);
         }
       }
 
+      if (isStale()) return;
+      savedFileIdsRef.current = rawFileIds;
       setEditedConfig({
         id: activeAgent.id,
         agent_id: activeAgent.agent_id,
@@ -377,19 +381,12 @@ export default function Chat({ forcedAgentId = null }) {
         attached_file_ids: rawFileIds,
       });
     } catch (err) {
+      if (isStale()) return;
       console.error('Failed to load agent configuration:', err);
       setConfigSaveError(err.message || 'Failed to load configuration');
       const blueprint = activeAgent._blueprint || {};
 
-      const agentId = activeAgent.id || activeAgent.agent_id;
-      let cachedFiles = [];
-      try {
-        const raw = localStorage.getItem(`meridian_agent_files_${agentId}`);
-        if (raw) cachedFiles = JSON.parse(raw);
-      } catch {}
-
       const fallbackFiles = (
-        (cachedFiles.length > 0 ? cachedFiles : null) ||
         blueprint.attached_files ||
         blueprint.config?.attached_files ||
         activeAgent.attached_files ||
@@ -414,27 +411,25 @@ export default function Chat({ forcedAgentId = null }) {
         attached_files: fallbackFiles,
         attached_file_ids: fallbackFiles.map(f => f.file_id).filter(Boolean),
       });
+      savedFileIdsRef.current = fallbackFiles.map(f => f.file_id).filter(Boolean);
     } finally {
-      setIsLoadingConfig(false);
+      if (!isStale()) setIsLoadingConfig(false);
     }
   };
 
   const handleSaveSettings = async () => {
     if (!activeAgent?.id || !editedConfig || isSavingConfig) return;
+    if (editedConfig.id !== activeAgent.id) {
+      setConfigSaveError('These settings belong to another agent. Close this form and open it again.');
+      return;
+    }
     setIsSavingConfig(true);
     setConfigSaveError(null);
     try {
-      await apiUpdateAgentConfig(activeAgent.id, editedConfig);
-      if (editedConfig.attached_files) {
-        activeAgent.attached_files = editedConfig.attached_files;
-        activeAgent.attached_file_ids = editedConfig.attached_file_ids;
-        try {
-          localStorage.setItem(`meridian_agent_files_${activeAgent.id}`, JSON.stringify(editedConfig.attached_files));
-          if (activeAgent.agent_id && activeAgent.agent_id !== activeAgent.id) {
-            localStorage.setItem(`meridian_agent_files_${activeAgent.agent_id}`, JSON.stringify(editedConfig.attached_files));
-          }
-        } catch {}
-      }
+      const fileIds = editedConfig.attached_file_ids || [];
+      const filesChanged = fileIds.join() !== savedFileIdsRef.current.join();
+      await apiUpdateAgentConfig(activeAgent.id, filesChanged ? { ...editedConfig, knowledge_file_ids: fileIds } : editedConfig);
+      savedFileIdsRef.current = fileIds;
       await fetchAgents();
       setShowDetails(false);
     } catch (err) {
@@ -442,36 +437,6 @@ export default function Chat({ forcedAgentId = null }) {
       setConfigSaveError(err.message || 'Failed to update agent config');
     } finally {
       setIsSavingConfig(false);
-    }
-  };
-
-  const handleExportExe = async () => {
-    if (!activeAgent?.id || exportingKind) return;
-    setExportMenuOpen(false);
-    setExportingKind('exe');
-    addActivity(activeAgent.id, {
-      id: Date.now(),
-      status: 'processing',
-      text: 'Building downloadable agent app (.exe)…',
-      timestamp: new Date().toISOString(),
-    });
-    try {
-      await apiExportAgentExe(activeAgent.id);
-      addActivity(activeAgent.id, {
-        id: Date.now() + 1,
-        status: 'success',
-        text: 'Portable agent app downloaded (.exe)',
-        timestamp: new Date().toISOString(),
-      });
-    } catch (err) {
-      addActivity(activeAgent.id, {
-        id: Date.now() + 1,
-        status: 'error',
-        text: err.message || 'Portable app build failed',
-        timestamp: new Date().toISOString(),
-      });
-    } finally {
-      setExportingKind(null);
     }
   };
 
@@ -886,6 +851,10 @@ export default function Chat({ forcedAgentId = null }) {
         });
         return null;
       }
+      updateAgentMessages(activeAgent.id, (prev) => {
+        const sentIndex = prev.findLastIndex((message) => message.sender === 'user');
+        return prev.map((message, index) => (index === sentIndex ? { ...message, failed: true } : message));
+      });
       addMessage(activeAgent.id, { id: Date.now() + 100, sender: 'ai', text: `Error: ${err.message}`, timestamp: new Date().toISOString() });
       addActivity(activeAgent.id, { id: Date.now() + 200, status: 'error', text: `Failed: ${err.message}`, timestamp: new Date().toISOString() });
       throw err;
@@ -1004,6 +973,8 @@ export default function Chat({ forcedAgentId = null }) {
         await apiSubmitToolApproval(executionId, 'approved');
       }
       const resumed = await apiResumeToolExecution(executionId);
+      const failure = failedToolResult(resumed);
+      if (failure) throw new Error(failure);
       const nextPendingId = resumed.data?.hitl_pending ? (resumed.data?.tool_execution_id || null) : null;
 
       const responseText =

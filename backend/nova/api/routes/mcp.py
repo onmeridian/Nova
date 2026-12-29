@@ -17,6 +17,8 @@ from nova.tools.catalog.capability_catalog import (
 from nova.tools.mcp.connections import McpConnectionService
 from nova.tools.mcp.health import McpServerValidationFailed
 from nova.tools.mcp.oauth import McpOAuthError, McpOAuthService
+from nova.api.oauth_return import finish_in_nova
+from nova.api.routes.teams import resolve_allowed_frontend_origin
 from nova.auth.dependencies import get_current_user
 from nova.tools.schemas import (
     AuthenticationMode,
@@ -59,6 +61,15 @@ class McpOAuthStartRequest(StrictModel):
         default=None, pattern=r"^(none|client_secret_post|client_secret_basic)$"
     )
     scopes: list[str] = Field(default_factory=list, max_length=100)
+    # Set to renew the sign-in of an existing connection instead of adding one
+    reconnect: Optional[VersionedCapabilityRef] = None
+
+
+class McpOAuthCompleteRequest(StrictModel):
+    state: str = Field(min_length=1, max_length=512)
+    code: Optional[str] = Field(default=None, max_length=4096)
+    iss: Optional[str] = Field(default=None, max_length=2048)
+    error: Optional[str] = Field(default=None, max_length=500)
 
 
 class McpAuthenticationInspectRequest(StrictModel):
@@ -224,8 +235,10 @@ async def start_mcp_oauth(
             ),
             supplied_token_auth_method=body.token_endpoint_auth_method,
             requested_scopes=body.scopes,
+            frontend_origin=resolve_allowed_frontend_origin(request),
+            reconnect=body.reconnect,
         )
-    except (McpOAuthError, ValueError) as exc:
+    except (McpOAuthError, CapabilityNotFound, CapabilityCatalogUnavailable, ValueError) as exc:
         raise _translate(exc) from exc
 
 
@@ -236,19 +249,36 @@ async def complete_mcp_oauth(
     iss: Optional[str] = None,
     error: Optional[str] = None,
 ):
-    """Complete a one-time provider redirect; state carries encrypted ownership."""
-    # Designed and implemented by Rajadurai R.
+    """Pass the provider's redirect to the web app; nothing is connected here."""
 
     try:
-        if error:
-            await McpOAuthService.discard_state(state)
+        origin = await McpOAuthService.return_origin(state)
+    except McpOAuthError as exc:
+        raise _translate(exc) from exc
+    return finish_in_nova("mcp", origin, state=state, code=code, iss=iss, error=error)
+
+
+@router.post("/oauth/complete")
+async def finish_mcp_oauth(
+    body: McpOAuthCompleteRequest,
+    user: dict = Depends(get_current_user),
+):
+    """Connect the service for the signed-in person, who must be the one who started."""
+    # Designed and implemented by Rajadurai R.
+
+    user_id = str(user["_id"])
+    try:
+        if body.error:
+            await McpOAuthService.discard_state(body.state, user_id)
             raise HTTPException(
                 status_code=400,
                 detail={"code": "oauth_authorization_denied", "message": "OAuth authorization was not completed"},
             )
-        if not code:
+        if not body.code:
             raise McpOAuthError("OAuth callback parameters are invalid")
-        result = await McpOAuthService.callback(state=state, code=code, issuer=iss)
+        result = await McpOAuthService.callback(
+            user_id=user_id, state=body.state, code=body.code, issuer=body.iss
+        )
         result["connection"] = _safe_connection(result["connection"])
         return result
     except HTTPException:

@@ -151,9 +151,13 @@ async def _stop_document_indexing():
     except Exception as e:
         logger.warning(f"Document indexing shutdown incomplete: {e}")
 
+# The API reference is a map for attackers, so the live site does not serve it.
+_docs = {"docs_url": None, "redoc_url": None, "openapi_url": None} if settings.APP_ENV == "production" else {}
+
 app = FastAPI(
     title="Meridian AI Arena API",
     version="2.0.0",
+    **_docs,
     lifespan=lifespan,
 )
 

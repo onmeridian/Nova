@@ -49,9 +49,10 @@ test('the app keeps the refresh token outside the page and refreshes with it', a
   await http.setRefreshStore(null);
 });
 
-test('sign-in returns only to the desktop page', () => {
+test('sign-in returns only to a page of Nova', () => {
   assert.equal(desktop.returnPath('/desktop-auth?challenge=x&state=y'), '/desktop-auth?challenge=x&state=y');
-  for (const bad of [undefined, '//evil.example', 'https://evil.example', '/dashboard']) assert.equal(desktop.returnPath(bad), null);
+  assert.equal(desktop.returnPath('/chat/a1?x=1'), '/chat/a1?x=1');
+  for (const bad of [undefined, '//evil.example', '/\\evil.example', 'https://evil.example', '/', '/login', '/login?x=1', '/signup']) assert.equal(desktop.returnPath(bad), null, String(bad));
   assert.equal(desktop.appLink('c d', 's&1'), 'novacode://auth?code=c+d&state=s%261');
 });
 

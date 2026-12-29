@@ -10,6 +10,7 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException, Depends, File, Response, UploadFile
 from fastapi.responses import StreamingResponse
 from bson import ObjectId
+from pymongo.errors import OperationFailure
 from bson.errors import InvalidId
 
 from nova.agents.runtime.chat_schemas import (
@@ -174,14 +175,22 @@ async def list_chats(agent_id: Optional[str] = None, current_user: dict = Depend
     if agent_id is not None:
         query["agent_id"] = agent_id if agent_id != "null" else None
 
-    cursor = _chat_history_collection().find(
-        query,
-        {"messages": {"$slice": -1}, "user_id": 1, "title": 1, "agent_id": 1,
-         "created_at": 1, "updated_at": 1},
-    ).sort("updated_at", -1)
+    def find():
+        return _chat_history_collection().find(
+            query,
+            {"messages": {"$slice": -1}, "user_id": 1, "title": 1, "agent_id": 1,
+             "created_at": 1, "updated_at": 1},
+        )
+
+    try:
+        docs = await find().sort("updated_at", -1).to_list(length=None)
+    except OperationFailure:
+        # Cosmos DB refuses to sort on a field without an index
+        docs = await find().to_list(length=None)
+        docs.sort(key=lambda doc: str(doc.get("updated_at") or ""), reverse=True)
 
     chats = []
-    async for doc in cursor:
+    for doc in docs:
         chats.append({
             "id": str(doc["_id"]),
             "title": doc.get("title", "New Chat"),

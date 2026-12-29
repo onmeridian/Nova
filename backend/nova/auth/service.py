@@ -12,7 +12,7 @@ from nova.storage.mongo import get_users_collection
 from nova.observability.logger import get_logger
 from bson import ObjectId
 from bson.errors import InvalidId
-from nova.auth.token_revocation import is_token_revoked
+from nova.auth.token_revocation import is_refresh_token_usable, retire_refresh_token
 
 logger = get_logger(__name__)
 
@@ -84,8 +84,8 @@ def create_access_token(data: dict) -> str:
     )
 
 
-def create_refresh_token(data: dict) -> str:
-    """Create a long-lived JWT refresh token."""
+def create_refresh_token(data: dict, *, expires_at: int | None = None) -> str:
+    """Create a long-lived JWT refresh token. A replacement keeps the first one's expiry."""
     to_encode = data.copy()
 
     now = datetime.now(timezone.utc)
@@ -94,7 +94,7 @@ def create_refresh_token(data: dict) -> str:
     )
 
     to_encode.update({
-        "exp": expire,
+        "exp": expires_at or expire,
         "iat": now,
         "type": "refresh",
         "jti": str(uuid.uuid4()),
@@ -277,7 +277,7 @@ async def refresh_access_token(refresh_token: str) -> dict:
             raise ValueError("Invalid refresh token payload")
 
         # 3. Check whether refresh token has been revoked
-        if await is_token_revoked(jti):
+        if not await is_refresh_token_usable(jti):
             raise ValueError("Refresh token has been revoked. Please login again.")
 
         # 4. Validate user ID
@@ -307,10 +307,14 @@ async def refresh_access_token(refresh_token: str) -> dict:
             "token_version": current_version,
         }
 
+        # 8. Replace the refresh token, so a copied one soon stops working
         new_access_token = create_access_token(token_data)
+        new_refresh_token = create_refresh_token(token_data, expires_at=payload["exp"])
+        await retire_refresh_token(jti, user_id, payload["exp"])
 
         return {
             "access_token": new_access_token,
+            "refresh_token": new_refresh_token,
             "token_type": "bearer",
         }
 

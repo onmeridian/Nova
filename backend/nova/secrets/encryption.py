@@ -7,18 +7,24 @@ import base64
 import hashlib
 from typing import Any
 
-from cryptography.fernet import Fernet, InvalidToken
+from cryptography.fernet import Fernet, InvalidToken, MultiFernet
 
 from nova.settings import settings
 
 
-def _fernet() -> Fernet:
+def _fernet_for(key: str) -> Fernet:
     # Derive a valid independent Fernet key from the configured encryption
     # secret; this does not reuse or change the credential-service ciphertext.
     digest = hashlib.sha256(
-        ("tool-execution-payload:" + settings.CREDENTIAL_ENCRYPTION_KEY).encode("utf-8")
+        ("tool-execution-payload:" + key).encode("utf-8")
     ).digest()
     return Fernet(base64.urlsafe_b64encode(digest))
+
+
+def _fernet() -> MultiFernet:
+    """Encrypts with the current key; reads with it or a previous one."""
+    keys = (settings.CREDENTIAL_ENCRYPTION_KEY, *settings.CREDENTIAL_ENCRYPTION_PREVIOUS_KEYS)
+    return MultiFernet([_fernet_for(key) for key in keys])
 
 
 def encrypt_payload(payload: dict[str, Any]) -> str:

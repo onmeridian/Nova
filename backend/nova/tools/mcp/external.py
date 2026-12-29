@@ -140,6 +140,27 @@ def _candidate_id(server_id: str, remote_name: str) -> str:
     return f"{server_id}.{normalized[:80] or 'tool'}_{digest}"
 
 
+_DESTRUCTIVE_WORDS = {"delete", "remove", "purge", "drop", "revoke", "cancel", "destroy", "erase", "wipe"}
+_WRITE_WORDS = {"send", "create", "update", "write", "post", "publish", "approve", "pay", "execute"}
+# Too common in ordinary descriptions ("returns a set"), so these count only in a name.
+_DESTRUCTIVE_NAME_WORDS = {
+    "archive", "clear", "close", "deactivate", "disable", "kill", "refund", "reset",
+    "terminate", "trash", "truncate", "uninstall", "void",
+}
+_WRITE_NAME_WORDS = {
+    "add", "assign", "book", "charge", "deploy", "edit", "enable", "grant", "import", "insert",
+    "invite", "merge", "modify", "move", "patch", "put", "rename", "replace", "reply", "run",
+    "save", "schedule", "set", "share", "start", "stop", "submit", "transfer", "trigger",
+    "upload", "upsert",
+}
+
+
+def _words(text: str) -> set[str]:
+    """Lowercase words, with camelCase split: deleteCustomer -> delete, customer."""
+    spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", " ", text or "")
+    return {item for item in re.split(r"[^a-z0-9]+", spaced.lower()) if item}
+
+
 # Designed and implemented by Rajadurai R.
 def infer_builder_metadata(
     name: str, description: str, annotations: dict[str, Any] | None = None,
@@ -147,19 +168,16 @@ def infer_builder_metadata(
 ) -> tuple[RiskLevel, ToolBuilderMetadata]:
     """Create conservative, explainable planning hints from MCP-owned metadata."""
 
-    text = f"{name} {description}".lower()
-    tokens = {item for item in re.split(r"[^a-z0-9]+", text) if item}
-    destructive = tokens & {"delete", "remove", "purge", "drop", "revoke", "cancel"}
-    write = tokens & {
-        "send", "create", "update", "write", "post", "publish", "approve", "pay", "execute"
-    }
-    sensitive = tokens & {"customer", "employee", "finance", "invoice", "medical", "private"}
+    name_tokens = _words(name)
+    tokens = name_tokens | _words(description)
+    destructive = tokens & _DESTRUCTIVE_WORDS or name_tokens & _DESTRUCTIVE_NAME_WORDS
+    write = tokens & _WRITE_WORDS or name_tokens & _WRITE_NAME_WORDS
     annotations = annotations or {}
     if destructive or (trusted_annotations and annotations.get("destructiveHint") is True):
         risk, operation = RiskLevel.DESTRUCTIVE, "destructive"
     elif write:
         risk, operation = RiskLevel.WRITE, "write"
-    elif sensitive or (trusted_annotations and annotations.get("readOnlyHint") is True):
+    elif trusted_annotations and annotations.get("readOnlyHint") is True:
         risk, operation = RiskLevel.SENSITIVE_READ, "read"
     else:
         risk, operation = RiskLevel.SENSITIVE_READ, "unknown"
@@ -175,9 +193,9 @@ def infer_builder_metadata(
             f"The request requires an operation other than {friendly}."
         ],
         operation_type=operation,
-        requires_approval=(
-            risk in {RiskLevel.WRITE, RiskLevel.DESTRUCTIVE} or operation == "unknown"
-        ),
+        # A name or description can hide what a tool does, so only a trusted
+        # read-only hint removes the approval.
+        requires_approval=operation != "read",
         inference_source=(
             "trusted_annotation" if trusted_annotations and annotations else "generated"
         ),

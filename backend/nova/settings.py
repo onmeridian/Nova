@@ -198,6 +198,12 @@ class Settings:
     MCP_MAX_CONNECTIONS_PER_USER: int = int(os.getenv("MCP_MAX_CONNECTIONS_PER_USER", "10"))
     MCP_MAX_ACTIVE_TOOLS_PER_AGENT: int = int(os.getenv("MCP_MAX_ACTIVE_TOOLS_PER_AGENT", "30"))
 
+    # To change CREDENTIAL_ENCRYPTION_KEY: put the old key here (comma-separated if several)
+    # and the new one above. Saved keys stay readable, and are saved again with the new one.
+    CREDENTIAL_ENCRYPTION_PREVIOUS_KEYS: tuple[str, ...] = tuple(
+        value.strip() for value in os.getenv("CREDENTIAL_ENCRYPTION_PREVIOUS_KEYS", "").split(",") if value.strip()
+    )
+
     # CORS
     CORS_ORIGINS: list = os.getenv("CORS_ORIGINS", "*").split(",")
 

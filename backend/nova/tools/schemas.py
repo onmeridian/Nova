@@ -285,6 +285,21 @@ class ToolDefinitionSpec(StrictModel):
     requires_approval: bool = False
     builder_metadata: ToolBuilderMetadata = Field(default_factory=ToolBuilderMetadata)
 
+    @property
+    def needs_approval(self) -> bool:
+        """Whether every call must be approved by the user first.
+
+        Nova only knows what a connected (external) tool does from the text its
+        server sends. That is a guess, so such a tool always asks unless a trusted
+        server or the owner says that it only reads.
+        """
+        if self.requires_approval or self.risk_level in {RiskLevel.WRITE, RiskLevel.DESTRUCTIVE}:
+            return True
+        return self.execution_target.kind == ExecutionTargetKind.EXTERNAL_MCP and not (
+            self.builder_metadata.operation_type == "read"
+            and self.builder_metadata.inference_source in {"trusted_annotation", "owner_reviewed"}
+        )
+
     @field_validator("category")
     @classmethod
     def validate_category(cls, value: str) -> str:

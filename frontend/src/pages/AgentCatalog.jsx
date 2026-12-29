@@ -24,8 +24,8 @@ import EmptyState from '../components/EmptyState';
 import FilterChip from '../components/FilterChip';
 import PageHeader from '../components/PageHeader';
 import { useAgent } from '../context/AgentContext';
+import { onOAuthResult } from '../utils/oauthResult';
 import {
-  apiExportAgentExe,
   apiConnectAgentToTeams,
   apiDisconnectAgentFromTeams,
 } from '../services/api';
@@ -50,7 +50,7 @@ function TeamsMark({ size = 22 }) {
 
 export default function AgentCatalog() {
   const navigate = useNavigate();
-  const { agents, loading, deleteAgent, fetchAgents } = useAgent();
+  const { agents, loading, loadError, deleteAgent, fetchAgents } = useAgent();
 
   const [search, setSearch] = useState('');
   const [selectedCapability, setSelectedCapability] = useState('All');
@@ -60,34 +60,25 @@ export default function AgentCatalog() {
   const [sortBy, setSortBy] = useState('newest');
   const [currentPage, setCurrentPage] = useState(1);
 
-  const [exportingId, setExportingId] = useState(null);
-  const [exportError, setExportError] = useState('');
 
   const [connectingId, setConnectingId] = useState(null);
   const [teamsError, setTeamsError] = useState('');
   const [teamsSuccess, setTeamsSuccess] = useState('');
   const [activeTeamsAgentId, setActiveTeamsAgentId] = useState(null);
 
-  // Handle OAuth popup completion message
-  useEffect(() => {
-    const handleOAuthMessage = (event) => {
-      if (event.data?.type === 'TEAMS_OAUTH_RESULT') {
-        if (event.data.status === 'connected') {
-          if (event.data.agentId) setActiveTeamsAgentId(event.data.agentId);
-          if (typeof fetchAgents === 'function') fetchAgents();
-          setTeamsSuccess('Successfully connected agent to Microsoft Teams!');
-          setTeamsError('');
-          setTimeout(() => setTeamsSuccess(''), 6000);
-        } else if (event.data.status === 'error') {
-          setTeamsError(event.data.message || 'Teams connection was cancelled or failed.');
-        }
-        setConnectingId(null);
-      }
-    };
-
-    window.addEventListener('message', handleOAuthMessage);
-    return () => window.removeEventListener('message', handleOAuthMessage);
-  }, [fetchAgents]);
+  // How the Microsoft sign-in window ended
+  useEffect(() => onOAuthResult('teams', (result) => {
+    if (result.status === 'connected') {
+      if (result.agentId) setActiveTeamsAgentId(result.agentId);
+      if (typeof fetchAgents === 'function') fetchAgents();
+      setTeamsSuccess('Successfully connected agent to Microsoft Teams!');
+      setTeamsError('');
+      setTimeout(() => setTeamsSuccess(''), 6000);
+    } else {
+      setTeamsError(result.message || 'Teams connection was cancelled or failed.');
+    }
+    setConnectingId(null);
+  }), [fetchAgents]);
 
   // Handle OAuth redirect return via URL query parameters
   useEffect(() => {
@@ -219,20 +210,6 @@ export default function AgentCatalog() {
     };
   }, [activeMenuAgentId]);
 
-  // Export an agent as a portable executable.
-  const handleExportExe = async (agent) => {
-    setExportError('');
-    setExportingId(`${agent.id}-exe`);
-
-    try {
-      await apiExportAgentExe(agent.id);
-    } catch (err) {
-      setExportError(err.message || 'Portable app build failed');
-    } finally {
-      setExportingId(null);
-    }
-  };
-
   const capabilities = [
     'All',
     ...Array.from(
@@ -295,7 +272,7 @@ export default function AgentCatalog() {
       <div>
         <PageHeader
           title="My Agents"
-          description={loading ? 'Loading your agents…' : `${agents.length} ${agents.length === 1 ? 'agent' : 'agents'}. Open one to chat, publish it or change its settings.`}
+          description={loading ? 'Loading your agents…' : loadError && agents.length === 0 ? 'Your agents could not be loaded.' : `${agents.length} ${agents.length === 1 ? 'agent' : 'agents'}. Open one to chat, publish it or change its settings.`}
           actions={<Button onClick={() => navigate('/builder')}><Plus size={16} /> New agent</Button>}
         />
 
@@ -335,10 +312,11 @@ export default function AgentCatalog() {
         )}
 
         {/* ERROR MESSAGES */}
-        {exportError && (
-          <div className="mb-6 p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 font-medium flex items-center gap-2">
+        {loadError && (
+          <div role="alert" className="mb-6 p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 font-medium flex items-center gap-2">
             <AlertCircle size={15} className="shrink-0 text-red-600" />
-            <span>{exportError}</span>
+            <span className="flex-1">Your agents could not be loaded. {loadError}</span>
+            <button type="button" onClick={fetchAgents} className="font-semibold underline cursor-pointer">Try again</button>
           </div>
         )}
 
@@ -547,7 +525,7 @@ export default function AgentCatalog() {
         )}
 
         {/* EMPTY STATE */}
-        {!loading && filtered.length === 0 && (
+        {!loading && !(loadError && agents.length === 0) && filtered.length === 0 && (
           <EmptyState
             className="panel"
             title={search || selectedCapability !== 'All' ? 'No agents match' : 'No agents yet'}

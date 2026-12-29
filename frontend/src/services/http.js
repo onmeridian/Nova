@@ -152,6 +152,7 @@ export function handleAuthFailure() {
 
 // ─── Deduplicated In-Flight Refresh ────────────────────
 let inFlightRefresh = null;
+const INVALID_SESSION = new Set([400, 401, 403, 422]);
 
 export async function refreshAccessToken() {
   if (inFlightRefresh) {
@@ -172,8 +173,13 @@ export async function refreshAccessToken() {
         body: JSON.stringify({ refresh_token: refreshToken }),
       });
 
+      // Another tab renewed or ended this session while we waited: its result stands.
+      const current = getRefreshToken();
+      if (current !== refreshToken) return Boolean(current);
+
       if (!res.ok) {
-        handleAuthFailure();
+        // "Too many requests" or a server problem says nothing about the session.
+        if (INVALID_SESSION.has(res.status)) handleAuthFailure();
         return false;
       }
 
@@ -183,8 +189,7 @@ export async function refreshAccessToken() {
         return false;
       }
 
-      // /api/auth/refresh returns only a new access_token (the refresh token is
-      // long-lived and NOT re-issued). Preserve the existing refresh token.
+      // The server replaces the refresh token on every use; an older server does not.
       setTokens(data.access_token, data.refresh_token || refreshToken);
       return true;
     } catch {
@@ -195,6 +200,28 @@ export async function refreshAccessToken() {
   })();
 
   return inFlightRefresh;
+}
+
+/** End a session on the server. The caller has already forgotten the tokens. */
+export async function revokeSession(access, refresh) {
+  if (!refresh) return;
+  const post = (path, refreshToken, token) => fetch(`${API_BASE}${path}`, {
+    method: 'POST',
+    keepalive: true, // still sent if the tab closes right after signing out
+    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body: JSON.stringify({ refresh_token: refreshToken }),
+  });
+  try {
+    const res = await post('/api/auth/logout', refresh, access);
+    if (res.status !== 401) return;
+    // The short-lived access token had lapsed; ending the session needs a current one.
+    const renewed = await post('/api/auth/refresh', refresh);
+    if (!renewed.ok) return;
+    const data = await renewed.json();
+    await post('/api/auth/logout', data.refresh_token || refresh, data.access_token);
+  } catch {
+    /* offline: the tokens are gone from this browser and expire on their own */
+  }
 }
 
 // ─── Authenticated Fetch Wrapper ───────────────────────

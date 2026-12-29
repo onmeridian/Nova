@@ -322,6 +322,6 @@ def test_oauth_requires_ui_client_when_registration_is_unsupported(monkeypatch):
 
 def test_oauth_callback_rejects_oversized_or_missing_parameters():
     with pytest.raises(McpOAuthError, match="callback parameters"):
-        asyncio.run(McpOAuthService.callback(state="", code="code"))
+        asyncio.run(McpOAuthService.callback(user_id="u1", state="", code="code"))
     with pytest.raises(McpOAuthError, match="callback parameters"):
-        asyncio.run(McpOAuthService.callback(state="state", code="x" * 5000))
+        asyncio.run(McpOAuthService.callback(user_id="u1", state="state", code="x" * 5000))

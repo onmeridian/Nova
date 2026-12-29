@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 
 from nova.auth.dependencies import get_current_user
 from nova.agent_hub.publishing.schemas import (
@@ -50,6 +50,8 @@ async def publish_agent_to_website(
     """
     owner_id = str(current_user["_id"])
     agent = await get_accessible_agent(agent_id, owner_id, include_inactive_owner=True)
+    if agent.get("agent_kind") != "custom" or str(agent.get("user_id")) != owner_id:
+        raise HTTPException(status_code=403, detail="You can publish only agents you created.")
     base_url = _extract_base_url(request)
     return await create_publication(agent, body, owner_id, base_url=base_url)
 

@@ -25,7 +25,7 @@ const quickActions = [
 
 export default function Dashboard() {
   const navigate = useNavigate();
-  const { agents = [], loading } = useAgent();
+  const { agents = [], loading, loadError, fetchAgents } = useAgent();
   const [currentPage, setCurrentPage] = useState(1);
 
   const totalPages = Math.max(1, Math.ceil(agents.length / AGENTS_PER_PAGE));
@@ -70,6 +70,13 @@ export default function Dashboard() {
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" role="status" aria-label="Loading agents">
             {[1, 2, 3].map((card) => <div key={card} className="skeleton-shimmer h-40 rounded-2xl" />)}
           </div>
+        ) : visibleAgents.length === 0 && loadError ? (
+          <EmptyState
+            className="panel"
+            title="Your agents could not be loaded"
+            description={loadError}
+            action={<Button onClick={fetchAgents}>Try again</Button>}
+          />
         ) : visibleAgents.length === 0 ? (
           <EmptyState
             className="panel"

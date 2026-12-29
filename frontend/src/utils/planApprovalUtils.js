@@ -23,6 +23,12 @@ export const REJECTION_WORDS = new Set([
   'n',
 ]);
 
+/** Why an approved tool did not succeed, or null if it did (or needs another approval). */
+export function failedToolResult(resumed) {
+  if (!resumed || ['success', 'pending_approval'].includes(resumed.status || 'success')) return null;
+  return resumed.error?.message || resumed.response || resumed.metadata?.reason || 'The approved action failed.';
+}
+
 /**
  * Checks if a chat message represents a plan-level approval request.
  * Plan approvals are explicitly distinct from tool-level executions (which carry tool_execution_id).
@@ -52,7 +58,8 @@ export function getPlanDecisionFromHistory(index, messages = []) {
   if (!Array.isArray(messages) || index < 0 || index >= messages.length) return null;
   for (let j = index + 1; j < messages.length; j++) {
     const nextMsg = messages[j];
-    if (nextMsg?.sender === 'user') {
+    // An answer that never reached the agent did not decide anything.
+    if (nextMsg?.sender === 'user' && !nextMsg.failed && !nextMsg.cancelledConfirmed) {
       const txt = (nextMsg.text || '').trim().toLowerCase();
       if (APPROVAL_WORDS.has(txt)) {
         return 'yes';
