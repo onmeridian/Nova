@@ -1,9 +1,22 @@
+<<<<<<< HEAD
 <div align="center">
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="frontend/docs/brand/pixel-logos-on-dark.svg">
   <img src="frontend/docs/brand/pixel-logos-on-light.svg" alt="Nova and Meridian" width="558">
 </picture>
+=======
+```text
+     █                                   ▄▄    ▄▄
+  ▀▄ █ ▄▀    ▄  ▄  ▄▄  ▄   ▄  ▄▄        ████  ████    ▄   ▄ ▄▄▄ ▄▄▄  ▄ ▄▄▄  ▄  ▄▄  ▄  ▄
+▄▄▄▄███▄▄▄▄  █▀▄█ █  █ █   █ █▄▄█        ████  ████   █▀▄▀█ █▄  █▄▄▀ █ █  █ █ █▄▄█ █▀▄█
+   ▄▀█▀▄     █  █ ▀▄▄▀  ▀▄▀  █  █     ▄█▄ ████  ████  █   █ █▄▄ █ ▀▄ █ █▄▄▀ █ █  █ █  █
+  ▀  █  ▀                             ▀█▀  ▀▀    ▀▀
+     ▀
+```
+
+<div align="center">
+>>>>>>> origin/main
 
 ### An agentic AI platform you can run on your own machine and build on.
 
@@ -195,6 +208,7 @@ cd frontend
 npm test
 ```
 
+<<<<<<< HEAD
 ## Checks on GitHub
 
 `.github/workflows/ci.yml` runs on every pull request and on every push to `main`. It
@@ -227,6 +241,19 @@ python .github/ci/select_modules.py --base origin/main
 | [Data model](backend/docs/DATA_MODEL.md) | What is stored in MongoDB |
 | [Design system](frontend/docs/DESIGN_SYSTEM.md) | Frontend styles and brand |
 
+=======
+## Documentation
+
+| Guide | What it covers |
+|---|---|
+| [Agent workflow](backend/docs/AGENT_WORKFLOW.md) | How an agent request runs |
+| [Custom agent lifecycle](backend/docs/CUSTOM_AGENT_LIFECYCLE.md) | Creating and managing agents |
+| [API reference](backend/docs/API_REFERENCE.md) | Backend endpoints |
+| [Modules](backend/docs/MODULES.md) | What each backend module does |
+| [Data model](backend/docs/DATA_MODEL.md) | What is stored in MongoDB |
+| [Design system](frontend/docs/DESIGN_SYSTEM.md) | Frontend styles and brand |
+
+>>>>>>> origin/main
 ---
 
 <div align="center">
