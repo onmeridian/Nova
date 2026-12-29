@@ -1,0 +1,23 @@
+name: Backend environment
+description: Python with the backend packages, reused from the cache until requirements.txt changes
+
+runs:
+  using: composite
+  steps:
+    - id: python
+      uses: actions/setup-python@v7
+      with:
+        python-version: "3.12"
+    - id: venv
+      uses: actions/cache@v6
+      with:
+        path: backend/.venv
+        key: backend-venv-${{ runner.os }}-${{ steps.python.outputs.python-version }}-${{ hashFiles('backend/requirements.txt') }}
+    - if: steps.venv.outputs.cache-hit != 'true'
+      shell: bash
+      working-directory: backend
+      run: |
+        python -m venv .venv
+        .venv/bin/python -m pip install --disable-pip-version-check -r requirements.txt
+    - shell: bash
+      run: echo "$GITHUB_WORKSPACE/backend/.venv/bin" >> "$GITHUB_PATH"

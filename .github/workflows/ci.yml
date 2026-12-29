@@ -1,0 +1,169 @@
+# Runs only the checks a change needs. Which files belong to which module, and which
+# tests cover it, is in .github/ci/modules.json.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+env:
+  # A pull request is compared with its target branch, a push with the commit before it.
+  BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+
+jobs:
+  changes:
+    name: Find changed modules
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      backend: ${{ steps.select.outputs.backend }}
+      frontend: ${{ steps.select.outputs.frontend }}
+      backend_changed: ${{ steps.select.outputs.backend_changed }}
+      frontend_changed: ${{ steps.select.outputs.frontend_changed }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Test the CI scripts
+        run: python -m unittest discover -s .github/ci -p "test_*.py"
+      - id: select
+        run: |
+          if [ -n "$BASE" ]; then
+            python .github/ci/select_modules.py --base "$BASE"
+          else
+            python .github/ci/select_modules.py --all
+          fi
+
+  backend-lint:
+    name: Backend lint
+    needs: changes
+    if: needs.changes.outputs.backend_changed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/backend-env
+      - name: Ruff
+        run: python .github/ci/lint_changed.py --base "${BASE:-HEAD}"
+      - name: Layer rules
+        if: always()
+        working-directory: backend
+        run: lint-imports
+
+  backend-smoke:
+    name: Backend smoke test
+    needs: changes
+    if: needs.changes.outputs.backend_changed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/backend-env
+      - working-directory: backend
+        run: python scripts/smoke_check.py
+
+  backend-tests:
+    name: Backend tests (${{ matrix.module }})
+    # After the smoke test: no point testing an app that does not start, and it fills the cache.
+    needs: [changes, backend-smoke]
+    if: needs.changes.outputs.backend != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.changes.outputs.backend) }}
+    services:
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 3s --health-retries 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/backend-env
+      - working-directory: backend
+        env:
+          TESTS: ${{ matrix.tests }}
+          NOVA_CODE_TEST_REDIS_URL: redis://127.0.0.1:6379/0
+        run: python -m pytest -q $TESTS
+
+  frontend-build:
+    name: Frontend lint and build
+    needs: changes
+    if: needs.changes.outputs.frontend_changed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npx eslint . --quiet
+      # The frontend's smoke test: every page and import must resolve.
+      - run: npm run build
+
+  frontend-tests:
+    name: Frontend tests (${{ matrix.module }})
+    needs: changes
+    if: needs.changes.outputs.frontend != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.changes.outputs.frontend) }}
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - env:
+          TESTS: ${{ matrix.tests }}
+        run: node --test $TESTS
+
+  passed:
+    # The one check to require on main: checks that were not needed count as passed.
+    name: CI passed
+    needs: [changes, backend-lint, backend-smoke, backend-tests, frontend-build, frontend-tests]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1

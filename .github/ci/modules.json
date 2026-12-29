@@ -1,0 +1,154 @@
+{
+  "shared": {
+    "backend": [
+      "backend/requirements.txt",
+      "backend/main.py",
+      "backend/nova/__init__.py",
+      "backend/nova/settings.py",
+      "backend/nova/paths.py",
+      "backend/nova/observability/*",
+      "backend/nova/storage/*",
+      "backend/nova/api/__init__.py",
+      "backend/nova/api/middleware/*",
+      "backend/tests/conftest.py",
+      "backend/tests/fake_users.py",
+      "backend/tests/redis_testing.py"
+    ],
+    "frontend": [
+      "frontend/package.json",
+      "frontend/package-lock.json",
+      "frontend/src/config/*",
+      "frontend/src/services/http.js"
+    ],
+    "both": [".github/ci/*", ".github/workflows/*", ".github/actions/*"]
+  },
+  "ignored": ["*.md", "backend/docs/*", "frontend/docs/*", ".gitignore", "*/.gitignore", "*/.gitattributes"],
+  "modules": {
+    "Nova Code": {
+      "paths": [
+        "backend/nova/code/*", "backend/nova/api/routes/code.py", "backend/nova/api/ws_auth.py",
+        "backend/docs/nova-code/*",
+        "frontend/src/features/code/*", "frontend/src/features/skills/*", "frontend/src/desktop/*"
+      ],
+      "backend_tests": ["test_code_*.py", "test_7c_review_fixes.py"],
+      "frontend_tests": ["code-*", "desktop", "session-actions", "terminal-live", "web-connect"]
+    },
+    "Agent Builder": {
+      "paths": [
+        "backend/nova/agents/*", "backend/nova/api/routes/agents.py", "backend/nova/api/routes/agent_files.py",
+        "frontend/src/pages/AgentBuilder.jsx", "frontend/src/pages/AgentCatalog.jsx",
+        "frontend/src/components/AgentDNAEditor.jsx", "frontend/src/services/agents.api.js",
+        "frontend/src/services/agentPreviewQuery.js"
+      ],
+      "backend_tests": [
+        "test_agent_service.py", "test_agent_knowledge.py", "test_agent_scope.py",
+        "test_external_thread_service.py", "test_model_context.py", "test_7c_review_fixes.py"
+      ],
+      "frontend_tests": ["agent-builder-upload", "agent-config-contract", "file-upload-quota-contract", "models-list"]
+    },
+    "Agent Publishing": {
+      "paths": [
+        "backend/nova/agent_hub/*", "backend/nova/api/routes/agent_publications.py",
+        "backend/nova/api/routes/public_agents.py", "backend/nova/api/routes/agent_registry.py",
+        "frontend/src/services/publishing.service.js", "frontend/src/components/PublishAgentModal.jsx",
+        "frontend/src/pages/EmbedChat.jsx", "frontend/public/widget.js"
+      ],
+      "backend_tests": ["test_agent_registry.py", "test_public_agents.py", "test_publications.py"],
+      "frontend_tests": ["agent-publishing-ui", "publishing-live-contract", "widget-ui", "desktop"]
+    },
+    "Agent Runs": {
+      "paths": ["backend/nova/orchestration/*", "backend/nova/memory/*", "backend/nova/api/routes/trace.py"],
+      "backend_tests": [
+        "test_agent_scope.py", "test_cancellation_and_rewind.py", "test_chroma_server.py", "test_flight_policy.py",
+        "test_langgraph_tool_execution.py", "test_orchestration_multicopy.py", "test_output_safety_enforcement.py",
+        "test_safety_trimmer_precision.py", "test_synthesis_precision.py", "test_trace_websocket.py",
+        "test_validator_precision.py", "test_web_search_providers_cache_quota.py"
+      ],
+      "frontend_tests": ["mission-counters", "plan-approval-contract", "trace-websocket-auth"]
+    },
+    "Tools and Integrations": {
+      "paths": [
+        "backend/nova/tools/*", "backend/nova/integrations/*", "backend/nova/api/routes/azure_ai/*",
+        "backend/nova/api/routes/capabilities.py", "backend/nova/api/routes/mcp.py",
+        "backend/nova/api/routes/microsoft_setup.py", "backend/nova/api/routes/teams.py",
+        "backend/nova/api/routes/tool_executions.py",
+        "frontend/src/components/mcp/*", "frontend/src/services/mcp.*", "frontend/src/pages/Integrations.jsx"
+      ],
+      "backend_tests": [
+        "test_agent_tool_policy.py", "test_capability_*.py", "test_execution_broker.py", "test_external_mcp.py",
+        "test_local_documents.py", "test_mcp_*.py", "test_microsoft_setup.py", "test_native_mcp_server.py",
+        "test_oauth_public_urls.py", "test_policy_engine.py", "test_reported_security_bugs.py",
+        "test_shared_outputs.py", "test_teams_shared_upload.py", "test_tool_execution_store.py",
+        "test_tool_retriever.py", "test_tool_schema_guard.py", "test_tooling_providers.py", "test_workspace_target.py"
+      ],
+      "frontend_tests": ["mcp-*", "microsoft-setup-contract"]
+    },
+    "Models": {
+      "paths": [
+        "backend/nova/llm/*", "backend/nova/api/routes/models.py", "backend/nova/api/routes/connections.py",
+        "frontend/src/features/models/*", "frontend/src/services/models.api.js"
+      ],
+      "backend_tests": [
+        "test_anthropic_provider.py", "test_chat_without_model.py", "test_code_cut_off_replies.py",
+        "test_code_models*.py", "test_code_tool_calling.py", "test_llm_*.py", "test_model_*.py",
+        "test_models_routes.py", "test_reasoning_budget.py", "test_startup_without_cloud.py", "test_tool_calling_*.py"
+      ],
+      "frontend_tests": ["model-*", "models-list", "local-default"]
+    },
+    "Sign-in and Security": {
+      "paths": [
+        "backend/nova/auth/*", "backend/nova/security/*", "backend/nova/secrets/*",
+        "backend/nova/api/routes/auth.py", "backend/nova/api/routes/credentials.py",
+        "frontend/src/services/auth.api.js", "frontend/src/context/AuthContext.jsx", "frontend/src/layouts/AuthLayout.jsx",
+        "frontend/src/pages/Login.jsx", "frontend/src/pages/ForgotPassword.jsx", "frontend/src/pages/ResetPassword.jsx",
+        "frontend/src/pages/VerifyEmail.jsx", "frontend/src/pages/DesktopAuth.jsx", "frontend/src/utils/avatars.js"
+      ],
+      "backend_tests": [
+        "test_desktop_auth.py", "test_general_chat_security.py", "test_llm_connections.py", "test_nova_shared_state.py",
+        "test_reported_security_bugs.py", "test_security_activity.py", "test_storage_redis.py",
+        "test_tooling_providers.py", "test_user_avatar.py", "test_web_search_providers_cache_quota.py"
+      ],
+      "frontend_tests": ["avatar-storage", "password-reset-contract", "verify-email-contract", "trace-websocket-auth"]
+    },
+    "Chats and Files": {
+      "paths": [
+        "backend/nova/files/*", "backend/nova/api/routes/chat.py",
+        "frontend/src/features/chats/*", "frontend/src/pages/Chat.jsx", "frontend/src/components/chat/*",
+        "frontend/src/services/chats.api.js", "frontend/src/components/MarkdownMessage.jsx"
+      ],
+      "backend_tests": [
+        "test_agent_knowledge.py", "test_answer_sources.py", "test_chat_without_model.py", "test_file_precision.py",
+        "test_general_chat_security.py", "test_index_sweeper.py", "test_local_documents.py",
+        "test_reported_security_bugs.py", "test_shared_pages.py"
+      ],
+      "frontend_tests": ["file-upload-quota-contract", "plan-approval-contract", "warning-box"]
+    },
+    "Artifacts and Dashboard": {
+      "paths": [
+        "backend/nova/artifacts/*", "backend/nova/dashboard/*",
+        "backend/nova/api/routes/artifacts.py", "backend/nova/api/routes/dashboard.py",
+        "frontend/src/services/artifacts.api.js", "frontend/src/pages/Artifacts.jsx",
+        "frontend/src/pages/ArtifactDetail.jsx", "frontend/src/components/PublishArtifactModal.jsx",
+        "frontend/src/components/ArtifactThumb.jsx", "frontend/src/pages/Dashboard.jsx", "frontend/src/services/home.js"
+      ],
+      "backend_tests": ["test_artifacts.py", "test_dashboard.py"],
+      "frontend_tests": ["artifacts-api", "verify-email-contract", "greeting", "signed-in-home", "star-map", "usage"]
+    },
+    "Prebuilt Agents": {
+      "paths": ["backend/nova/prebuilt_agents/*"],
+      "backend_tests": [
+        "test_external_thread_service.py", "test_reported_security_bugs.py", "test_sql_shared_db.py",
+        "test_startup_without_cloud.py"
+      ],
+      "frontend_tests": []
+    },
+    "Core": {
+      "paths": ["backend/scripts/*", "backend/.env.example", "backend/.importlinter"],
+      "backend_tests": [
+        "test_architecture.py", "test_local_blob.py", "test_make_env.py", "test_nova_shared_state.py",
+        "test_safe_error_responses.py", "test_shared_files.py", "test_storage_redis.py"
+      ],
+      "frontend_tests": ["documentation-page", "local-default"]
+    }
+  }
+}
