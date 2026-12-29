@@ -65,6 +65,16 @@ class FlowTests(RedisTestCase):
             self.assertIsInstance(MicrosoftSetupService()._store(), MemoryFlowStore)
 
 
+class MemoryLimiterTests(unittest.TestCase):
+    def test_the_wait_is_never_longer_than_the_window(self):
+        started = next(t / 1000 for t in range(1, 1_000_000) if (t / 1000 + 60) - t / 1000 > 60)  # rounds up
+        limiter = InMemoryRateLimiter()
+        with mock.patch("time.monotonic", return_value=started):
+            allowed, refused = (limiter.check_and_consume_detailed("k", 1, 60) for _ in range(2))
+        self.assertEqual((allowed.allowed, allowed.reset_seconds), (True, 60))
+        self.assertEqual((refused.allowed, refused.retry_after), (False, 60))
+
+
 class LimiterTests(RedisTestCase):
     def limiter(self):
         return RedisRateLimiter(url=self.url, prefix=self.prefix)

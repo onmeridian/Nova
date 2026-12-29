@@ -123,7 +123,7 @@ class InMemoryRateLimiter(BaseRateLimiter):
                 queue.append(now)
                 remaining = limit - len(queue)
                 oldest = queue[0]
-                reset_seconds = max(1, int(math.ceil(oldest + window_seconds - now)))
+                reset_seconds = max(1, int(math.ceil(window_seconds - (now - oldest))))
                 return RateLimitResult(
                     allowed=True,
                     limit=limit,
@@ -134,7 +134,7 @@ class InMemoryRateLimiter(BaseRateLimiter):
 
             # Rate limit reached; calculate retry_after from oldest hit in current window
             oldest = queue[0]
-            retry_after = max(1, int(math.ceil(oldest + window_seconds - now)))
+            retry_after = max(1, int(math.ceil(window_seconds - (now - oldest))))
             return RateLimitResult(
                 allowed=False,
                 limit=limit,
