@@ -3,6 +3,7 @@ Video Processor Service
 Extracts frames and audio from uploaded video files using OpenCV and MoviePy.
 """
 
+import asyncio
 import os
 import cv2
 import tempfile
@@ -19,6 +20,12 @@ class VideoProcessor:
         self.frame_interval_seconds = frame_interval_seconds
 
     async def extract_frames(
+        self, video_path: str, output_dir: str
+    ) -> List[Tuple[str, float]]:
+        """Reading a whole video takes a while, so it happens on a worker thread."""
+        return await asyncio.to_thread(self._extract_frames, video_path, output_dir)
+
+    def _extract_frames(
         self, video_path: str, output_dir: str
     ) -> List[Tuple[str, float]]:
         """
@@ -98,7 +105,8 @@ class VideoProcessor:
 
         try:
             # Run ffmpeg, capturing stdout/stderr
-            process = subprocess.run(
+            process = await asyncio.to_thread(
+                subprocess.run,
                 cmd,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,

@@ -111,6 +111,7 @@ async def test_claim_lifecycle_on_rename_failure_and_delete(monkeypatch, name_cl
     collection.find_one.return_value = None
     monkeypatch.setattr(agent_service, "_collection", lambda: collection)
     monkeypatch.setattr("nova.storage.runtime_store.AgentRuntimeStore.clear_agent_history", AsyncMock())
+    monkeypatch.setattr("nova.agents.cleanup.delete_agent_data", AsyncMock())
     monkeypatch.setattr(agent_service, "_switch_off_public_link", AsyncMock())
     agent = dict(_id=ObjectId(), agent_id="custom_a", user_id="A", name="Travel", agent_kind="custom")
     agent["name_claim"] = await agent_service._claim_agent_name("Travel", "A", "custom_a")
@@ -358,6 +359,7 @@ def test_export_blueprint_removes_database_ownership_fields():
 def test_delete_agent_scopes_query_to_owner(monkeypatch):
     collection = FakeAgentsCollection()
     monkeypatch.setattr(agent_service, "_switch_off_public_link", AsyncMock())
+    monkeypatch.setattr("nova.agents.cleanup.delete_agent_data", AsyncMock())
     monkeypatch.setattr(agent_service, "_collection", lambda: collection)
     agent_id = str(ObjectId())
     owner_id = str(ObjectId())

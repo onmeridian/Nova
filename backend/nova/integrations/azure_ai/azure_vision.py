@@ -9,6 +9,7 @@ from typing import List, Dict, Any, Tuple
 
 import httpx
 
+from nova.integrations.azure_ai.errors import AnalysisFailed
 from nova.settings import settings
 
 logger = logging.getLogger(__name__)
@@ -35,55 +36,44 @@ class AzureVisionService:
 
         Returns a dict with description, tags, objects, brands, dominant_colors.
         """
-        print("A")
         if not self._is_configured():
-            return self._mock_analysis(frame_path, timestamp)
-        print("B")
+            raise AnalysisFailed("The pictures could not be analysed, because Azure Vision is not set up.")
         url = ANALYZE_URL_TEMPLATE.format(endpoint=self.endpoint + "/")
         headers = {
             "Ocp-Apim-Subscription-Key": self.api_key,
             "Content-Type": "application/octet-stream",
         }
-        print("C")
         with open(frame_path, "rb") as f:
             image_data = f.read()
 
         try:
-            print("D")
             async with httpx.AsyncClient(timeout=30.0) as client:
                 response = await client.post(url, headers=headers, content=image_data)
-                print("E")
                 response.raise_for_status()
                 result = response.json()
-            print("F")
             return self._parse_response(result, timestamp)
 
         except httpx.HTTPStatusError as e:
             # Handle "Feature 'Caption' is not supported in this region" error (400)
             if e.response.status_code == 400 and "Caption" in e.response.text:
-                print("G")
                 logger.warning("Vision API 'caption' feature not supported in this region. Retrying without it.")
                 try:
                     # Fallback URL without caption feature
                     fallback_url = self.endpoint + "/computervision/imageanalysis:analyze?api-version=2024-02-01&features=tags,objects,smartCrops,read"
                     async with httpx.AsyncClient(timeout=30.0) as client:
-                        print("H")
                         response = await client.post(fallback_url, headers=headers, content=image_data)
-                        print("I")
                         response.raise_for_status()
                         result = response.json()
                     return self._parse_response(result, timestamp)
                 except Exception as retry_err:
-                    print("J")  
                     logger.error(f"Vision API fallback failed: {retry_err}")
-                    return self._mock_analysis(frame_path, timestamp, error=str(retry_err))
+                    raise AnalysisFailed("A picture could not be analysed.") from retry_err
 
             logger.error(f"Vision API error ({e.response.status_code}): {e.response.text}")
-            return self._mock_analysis(frame_path, timestamp, error=str(e))
+            raise AnalysisFailed("A picture could not be analysed.") from e
         except Exception as e:
-            print("K")
             logger.error(f"Vision API call failed: {e}")
-            return self._mock_analysis(frame_path, timestamp, error=str(e))
+            raise AnalysisFailed("A picture could not be analysed.") from e
 
     def _parse_response(self, result: dict, timestamp: float) -> Dict[str, Any]:
         """Parse the Azure Vision API JSON response."""
@@ -126,22 +116,6 @@ class AzureVisionService:
             "text_in_frame": read_text,
         }
 
-    def _mock_analysis(
-        self, frame_path: str, timestamp: float, error: str = None
-    ) -> Dict[str, Any]:
-        """Return a mock analysis when API is not configured."""
-        note = "Azure Vision credentials not configured" if not error else f"API error: {error}"
-        return {
-            "timestamp": timestamp,
-            "description": f"[Demo] Scene at {timestamp:.1f}s – {note}",
-            "tags": ["demo", "scene", "video-frame"],
-            "objects": [
-                {"name": "object", "confidence": 0.85, "bounding_box": {"x": 50, "y": 50, "w": 200, "h": 200}}
-            ],
-            "brands": [],
-            "text_in_frame": [],
-        }
-
     async def analyze_frames(
         self, frames: List[Tuple[str, float]]
     ) -> List[Dict[str, Any]]:
@@ -162,8 +136,17 @@ class AzureVisionService:
 
         # Run all frame analyses concurrently
         results = await asyncio.gather(
-            *[_analyze_with_limit(fp, ts) for fp, ts in frames]
+            *[_analyze_with_limit(fp, ts) for fp, ts in frames],
+            return_exceptions=True,
         )
-
-        logger.info(f"Analyzed {len(results)} frames with Azure Vision (parallel)")
-        return list(results)
+        failed = [result for result in results if isinstance(result, BaseException)]
+        if failed and len(failed) == len(results):
+            raise failed[0]
+        return [
+            {
+                "timestamp": timestamp,
+                "description": "This scene could not be analysed.",
+                "tags": [], "objects": [], "brands": [], "text_in_frame": [],
+            } if isinstance(result, BaseException) else result
+            for result, (_, timestamp) in zip(results, frames)
+        ]

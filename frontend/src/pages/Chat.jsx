@@ -603,8 +603,8 @@ export default function Chat({ forcedAgentId = null }) {
     setLiveTrace({ ...initialLiveTrace(), runPhase: 'running' });
 
     try {
+      const url = await getTraceWebSocketUrl(traceId);
       traceWs = await new Promise((resolve, reject) => {
-        const url = getTraceWebSocketUrl(traceId);
         const ws = new WebSocket(url);
         const timer = setTimeout(() => {
           try {

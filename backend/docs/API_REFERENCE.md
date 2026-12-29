@@ -189,7 +189,8 @@ WS /ws/trace/{trace_id}
 WS /api/ws/trace/{trace_id}
 ```
 
-Used to stream agent execution events.
+Used to stream agent execution events. Browsers add `?ticket=<ticket>` from
+`POST /auth/ws-ticket` (works once, for 30 seconds).
 
 ## Export
 
@@ -199,7 +200,7 @@ Downloads agent blueprint JSON.
 
 ### `GET /agents/{agent_id}/export?format=zip`
 
-Downloads portable ZIP package.
+Downloads a ZIP with the agent definition (`agent.json`). Nova itself is not included.
 
 ### `GET /agents/{agent_id}/export?format=exe`
 

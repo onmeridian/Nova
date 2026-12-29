@@ -56,6 +56,14 @@ def markdown_to_html_table(markdown_text: str) -> str:
 
 from pydantic import BaseModel, Field
 
+class EmailNotSent(RuntimeError):
+    """Says to the user why an approved email did not go out."""
+
+    @property
+    def user_message(self) -> str:
+        return str(self)
+
+
 class EmailInput(BaseModel):
     recipient: str = Field(..., description="The email address of the recipient. Can be a real email or a <PII_EMAIL_n> token.")
     subject: str = Field(..., description="The subject line of the email.")
@@ -94,9 +102,9 @@ class EmailTool(BaseTool):
         body = GuardrailEngine.resolve_runtime_pii(body or "")
     
         if not connection_string or connection_string == "your_connection_string_here":
-            return "Skipped: Azure Email connection string not set."
+            raise EmailNotSent("The email was not sent, because sending email is not set up on this server.")
         if not sender_address:
-            return "Failed to send email: AZURE_SENDER_ADDRESS is not configured."
+            raise EmailNotSent("The email was not sent, because this server has no sender address.")
     
         # 1. Convert Markdown to HTML using a robust library
         import markdown
@@ -171,7 +179,7 @@ class EmailTool(BaseTool):
                 email_addresses.append(r)
                 
         if not email_addresses:
-            return "No valid recipients found."
+            raise EmailNotSent("The email was not sent, because it has no valid recipient.")
             
         success_count = 0
         error_logs = []
@@ -217,4 +225,4 @@ class EmailTool(BaseTool):
                 f"Recipients (verbatim): {addr_str}"
             )
         else:
-            return f"Sent to {success_count}/{len(email_addresses)}. Errors: {'; '.join(error_logs)}"
+            raise EmailNotSent(f"The email reached {success_count} of {len(email_addresses)} recipient(s).")

@@ -470,6 +470,13 @@ class AttachmentStore:
         return results
 
     @classmethod
+    async def ids_where(cls, query: Dict[str, Any]) -> List[str]:
+        collection = _collection()
+        if collection is None:
+            return []
+        return [doc["_id"] async for doc in collection.find(query, {"_id": 1})]
+
+    @classmethod
     async def count_for_scope(
         cls,
         *,

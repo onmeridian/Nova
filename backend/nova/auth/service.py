@@ -215,6 +215,10 @@ def issue_tokens(user: dict) -> dict:
     return {"access_token": create_access_token(token_data), "refresh_token": create_refresh_token(token_data)}
 
 
+class BadCredentials(ValueError):
+    """The email and password do not match an account."""
+
+
 async def authenticate_user(email: str, password: str) -> dict:
     """Authenticate user and return tokens."""
     users = get_users_collection()
@@ -222,10 +226,10 @@ async def authenticate_user(email: str, password: str) -> dict:
 
     if not user:
         verify_password(password, _unknown_user_hash())
-        raise ValueError(_BAD_CREDENTIALS)
+        raise BadCredentials(_BAD_CREDENTIALS)
 
     if not verify_password(password, user["password"]):
-        raise ValueError(_BAD_CREDENTIALS)
+        raise BadCredentials(_BAD_CREDENTIALS)
 
     if user.get("email_verified") is False:
         raise ValueError("Confirm your email address first, using the link we sent you.")
@@ -415,3 +419,5 @@ async def reset_password(token: str, new_password: str) -> None:
     # password twice, even if two requests arrive at nearly the same time.
     if result.modified_count != 1:
         raise ValueError("The reset link is invalid or has expired.")
+    from nova.auth import login_guard
+    await login_guard.clear_failures(user["email"])

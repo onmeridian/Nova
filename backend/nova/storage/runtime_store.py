@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from typing import Optional, Dict, Any, List
 from datetime import datetime
@@ -592,6 +593,24 @@ class AgentRuntimeStore:
             },
         )
         return doc or {}
+
+    @classmethod
+    async def delete_threads(cls, thread_ids: List[str], user_id: str) -> None:
+        """Delete these conversations: messages, summaries and memories. Token counts hold no text and stay."""
+        where = {"thread_id": {"$in": thread_ids}, "user_id": user_id}
+        for collection in (
+            cls.messages_collection, cls.summaries_collection, cls.vectors_collection, cls.threads_collection,
+        ):
+            if collection is not None:
+                await collection.delete_many(where)
+        from nova.memory.vector_store import ChromaMemoryStore
+
+        def forget() -> None:
+            if ChromaMemoryStore.is_available():
+                for thread_id in thread_ids:
+                    ChromaMemoryStore.delete(where={"thread_id": thread_id, "user_id": user_id})
+
+        await asyncio.to_thread(forget)
 
     @classmethod
     async def clear_agent_history(cls, agent_id: str, user_id: str) -> bool:

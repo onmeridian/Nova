@@ -41,6 +41,8 @@ export function createSessionClient({
   let failedBeforeOpen = 0;
   let unavailable = false;
   let welcomed = false; // frames wait for the welcome: a socket the server then refuses would lose them
+  let opening = 0; // the attempt still waiting for its address; 0 when none is
+  let attempts = 0;
   const queue = [];
 
   const setStatus = (s) => onStatus(s);
@@ -92,7 +94,23 @@ export function createSessionClient({
 
   function open() {
     if (!unavailable) setStatus(everConnected || attempt > 0 ? 'reconnecting' : 'connecting');
-    const sock = new WebSocketImpl(urlFor(sessionId, role));
+    const url = urlFor(sessionId, role);
+    if (typeof url === 'string') {
+      attach(url);
+      return;
+    }
+    const mine = ++attempts;
+    opening = mine;
+    const settle = (next) => (value) => {
+      if (opening !== mine) return; // closed, or opened again, in the meantime
+      opening = 0;
+      next(value);
+    };
+    url.then(settle(attach), settle(() => handleClose()));
+  }
+
+  function attach(url) {
+    const sock = new WebSocketImpl(url);
     ws = sock;
     sock.onopen = () => {
       everConnected = true;
@@ -143,7 +161,7 @@ export function createSessionClient({
   return {
     connect() {
       stopped = false;
-      if (!ws && retryTimer === null) open();
+      if (!ws && !opening && retryTimer === null) open();
     },
     send(type, payload = {}, { turnId = null } = {}) {
       const env = makeEnvelope(type, payload, { sessionId, turnId });
@@ -153,6 +171,7 @@ export function createSessionClient({
     },
     close() {
       stopped = true;
+      opening = 0;
       stopPing();
       if (retryTimer !== null) timers.clearTimeout(retryTimer);
       retryTimer = null;

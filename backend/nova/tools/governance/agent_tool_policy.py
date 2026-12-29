@@ -27,6 +27,15 @@ _FORBIDDEN_DEFAULT_KEYS = {
 }
 
 
+def _assigned(tool_ref: ToolRef) -> dict[str, Any]:
+    """Matches agents that have this tool."""
+    by_version = {"tool_refs": {"$elemMatch": {"tool_id": tool_ref.tool_id, "version": tool_ref.version}}}
+    if tool_ref.tool_id != "send_email":
+        return by_version
+    # Email always goes through approval, also for agents that list their tools by name only.
+    return {"$or": [by_version, {"tools": "send_email", "tool_refs.tool_id": {"$ne": "send_email"}}]}
+
+
 # Designed and implemented by Rajadurai R.
 # Re-read saved ownership and assignment instead of trusting planner-provided state.
 class AgentToolPolicy:
@@ -50,12 +59,7 @@ class AgentToolPolicy:
                     "agent_kind": "custom",
                     "status": "active",
                     "user_id": context.user_id,
-                    "tool_refs": {
-                        "$elemMatch": {
-                            "tool_id": tool_ref.tool_id,
-                            "version": tool_ref.version,
-                        }
-                    },
+                    **_assigned(tool_ref),
                 },
                 {"tool_governance": 1},
             )

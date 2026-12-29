@@ -36,24 +36,32 @@ function wsApiRoot() {
   return /\/api$/i.test(root) ? root : `${root}/api`;
 }
 
-/** WebSocket URL for live execution traces (same host as API_BASE). */
-export function getTraceWebSocketUrl(traceId) {
+// Browsers cannot set headers on WebSockets, and addresses end up in logs. So the address carries
+// a ticket that works once, for a few seconds, and never the access token.
+async function socketTicket() {
+  if (!getAccessToken()) return null;
+  const res = await apiFetch('/api/auth/ws-ticket', { method: 'POST', signal: AbortSignal.timeout(8000) });
+  if (!res.ok) throw new Error('ws_ticket_failed');
+  return (await res.json()).ticket;
+}
+
+/** WebSocket URL for live execution traces (same host as API_BASE). Works for one connection. */
+export async function getTraceWebSocketUrl(traceId) {
   if (!traceId) return '';
   const url = `${wsApiRoot()}/ws/trace/${encodeURIComponent(traceId)}`;
-  // Browsers cannot set headers on WebSockets; the backend reads the JWT from `token`.
-  const token = getAccessToken();
-  return token ? `${url}?token=${encodeURIComponent(token)}` : url;
+  const ticket = await socketTicket();
+  return ticket ? `${url}?ticket=${encodeURIComponent(ticket)}` : url;
 }
 
 const CODE_ROLES = new Set(['ui', 'driver']);
 
-/** WebSocket URL for a Nova Code session; role is 'ui' or 'driver'. */
-export function getCodeWebSocketUrl(sessionId, role) {
+/** WebSocket URL for a Nova Code session; role is 'ui' or 'driver'. Works for one connection. */
+export async function getCodeWebSocketUrl(sessionId, role) {
   if (!sessionId) return '';
   if (!CODE_ROLES.has(role)) throw new Error(`invalid Nova Code role: ${role}`);
   const params = new URLSearchParams();
-  const token = getAccessToken();
-  if (token) params.set('token', token);
+  const ticket = await socketTicket();
+  if (ticket) params.set('ticket', ticket);
   params.set('role', role);
   return `${wsApiRoot()}/code/ws/${encodeURIComponent(sessionId)}?${params}`;
 }

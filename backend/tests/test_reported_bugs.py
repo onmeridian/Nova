@@ -59,6 +59,7 @@ def _owned_agent(monkeypatch, order):
     monkeypatch.setattr(agent_service, "_collection", lambda: collection)
     monkeypatch.setattr(agent_service, "_release_agent_name", AsyncMock())
     monkeypatch.setattr(AgentRuntimeStore, "clear_agent_history", AsyncMock())
+    monkeypatch.setattr("nova.agents.cleanup.delete_agent_data", AsyncMock())
     return str(agent["_id"])
 
 

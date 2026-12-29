@@ -2,6 +2,7 @@
 routers/language.py
 Language service endpoints.
 """
+import asyncio
 from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel
 
@@ -43,7 +44,7 @@ async def language_analysis(request: LanguageAnalysisRequest, current_user: dict
             "AZURE_LANGUAGE_ENDPOINT", "AZURE_LANGUAGE_API_KEY"
         ])
 
-        results = analyze_sentiment([request.text], credentials=creds)
+        results = await asyncio.to_thread(analyze_sentiment, [request.text], credentials=creds)
         if results and "error" in results[0]:
             logger.warning(f"Language analysis warning: {results[0]['message']}")
             raise HTTPException(status_code=400, detail=results[0]["message"])
@@ -60,7 +61,7 @@ async def extract_key_phrases_api(request: LanguageAnalysisRequest, current_user
     try:
         await increment_hit_count(current_user["_id"], "language")
         creds = await get_user_credentials(current_user["_id"], ["AZURE_LANGUAGE_ENDPOINT", "AZURE_LANGUAGE_API_KEY"])
-        results = nova.integrations.azure_ai.language_service.extract_key_phrases([request.text], credentials=creds)
+        results = await asyncio.to_thread(nova.integrations.azure_ai.language_service.extract_key_phrases, [request.text], credentials=creds)
         return {"result": results[0], "status": "success"}
     except Exception as e:
         logger.error(f"Key phrase extraction failed: {str(e)}", exc_info=True)
@@ -72,7 +73,7 @@ async def recognize_entities_api(request: LanguageAnalysisRequest, current_user:
     try:
         await increment_hit_count(current_user["_id"], "language")
         creds = await get_user_credentials(current_user["_id"], ["AZURE_LANGUAGE_ENDPOINT", "AZURE_LANGUAGE_API_KEY"])
-        results = recognize_entities([request.text], credentials=creds)
+        results = await asyncio.to_thread(recognize_entities, [request.text], credentials=creds)
         return {"result": results[0], "status": "success"}
     except Exception as e:
         logger.error(f"Entity recognition failed: {str(e)}", exc_info=True)
@@ -84,7 +85,7 @@ async def recognize_pii_entities_api(request: LanguageAnalysisRequest, current_u
     try:
         await increment_hit_count(current_user["_id"], "language")
         creds = await get_user_credentials(current_user["_id"], ["AZURE_LANGUAGE_ENDPOINT", "AZURE_LANGUAGE_API_KEY"])
-        results = recognize_pii_entities([request.text], credentials=creds)
+        results = await asyncio.to_thread(recognize_pii_entities, [request.text], credentials=creds)
         return {"result": results[0], "status": "success"}
     except Exception as e:
         logger.error(f"PII recognition failed: {str(e)}", exc_info=True)
@@ -96,7 +97,7 @@ async def detect_language_api(request: LanguageAnalysisRequest, current_user: di
     try:
         await increment_hit_count(current_user["_id"], "language")
         creds = await get_user_credentials(current_user["_id"], ["AZURE_LANGUAGE_ENDPOINT", "AZURE_LANGUAGE_API_KEY"])
-        results = detect_language([request.text], credentials=creds)
+        results = await asyncio.to_thread(detect_language, [request.text], credentials=creds)
         return {"result": results[0], "status": "success"}
     except Exception as e:
         logger.error(f"Language detection failed: {str(e)}", exc_info=True)
@@ -108,7 +109,7 @@ async def summarize_text_api(request: LanguageAnalysisRequest, current_user: dic
     try:
         await increment_hit_count(current_user["_id"], "language")
         creds = await get_user_credentials(current_user["_id"], ["AZURE_LANGUAGE_ENDPOINT", "AZURE_LANGUAGE_API_KEY"])
-        results = summarize_text([request.text], credentials=creds)
+        results = await asyncio.to_thread(summarize_text, [request.text], credentials=creds)
         return {"result": results[0], "status": "success"}
     except Exception as e:
         logger.error(f"Text summarization failed: {str(e)}", exc_info=True)

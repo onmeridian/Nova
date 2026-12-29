@@ -268,3 +268,25 @@ test('frames sent before the welcome wait for it, so a refused socket loses noth
   client.send('user.message', { text: 'now' }); // after the welcome: straight out
   assert.equal(sock().sent.at(-1).type, 'user.message');
 });
+
+test('#170 the address arrives later: one socket, none after closing, and a failure is tried again', async () => {
+  const waiting = [];
+  const tick = () => new Promise((resolve) => setImmediate(resolve));
+  const { client, timers, statuses } = setup({
+    urlFor: () => new Promise((resolve, reject) => { waiting.push({ resolve, reject }); }),
+  });
+  client.connect(); // a second call while the first is still waiting
+  assert.equal(waiting.length, 1);
+  waiting[0].reject(new Error('ws_ticket_failed'));
+  await tick();
+  assert.equal(statuses.at(-1), 'reconnecting');
+  timers.runTimeouts();
+  client.close();
+  waiting[1].resolve('ws://x/old');
+  await tick();
+  assert.equal(FakeSocket.instances.length, 0);
+  client.connect();
+  waiting[2].resolve('ws://x/new');
+  await tick();
+  assert.equal(FakeSocket.instances.length, 1);
+});

@@ -174,10 +174,7 @@ async def complete_microsoft_oauth(
             replace_existing=identity.get("replace_existing", False),
         )
 
-        logger.info(
-            "Microsoft identity linked to Nova agent %s",
-            agent_id,
-        )
+        logger.info("Microsoft identity linked to a Nova agent")
 
         return {
             "status": "connected",

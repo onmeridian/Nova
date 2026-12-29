@@ -59,14 +59,14 @@ class NativeToolGateway:
                     code="tool_timeout", message="Tool execution timed out", retryable=False
                 ),
             )
-        except Exception:
+        except Exception as exc:
             return ToolResult(
                 status=ToolResultStatus.ERROR,
                 trace_id=trace_id,
                 tool_execution_id=execution_id,
                 error=ToolError(
                     code="tool_execution_failed",
-                    message="Tool execution failed",
+                    message=getattr(exc, "user_message", None) or "Tool execution failed",
                     retryable=False,
                 ),
             )

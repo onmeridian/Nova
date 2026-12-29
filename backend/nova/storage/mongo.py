@@ -79,6 +79,16 @@ async def connect_to_mongo():
             name="expire_at_1",
         )
 
+        # Wrong-password counters are forgotten after two quiet days
+        login_failures = db["login_failures"]
+        await ensure_index(login_failures, "account", name="account_1")
+        await ensure_index(
+            login_failures,
+            "last_failed_at",
+            expireAfterSeconds=2 * 24 * 3600,
+            name="last_failed_at_1",
+        )
+
         # Create indexes for chat history listing (Cosmos DB requires indexed sort paths).
         chats = db["chats"]
         await ensure_index(

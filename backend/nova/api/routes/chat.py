@@ -10,7 +10,6 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException, Depends, File, Response, UploadFile
 from fastapi.responses import StreamingResponse
 from bson import ObjectId
-from pymongo.errors import OperationFailure
 from bson.errors import InvalidId
 
 from nova.agents.runtime.chat_schemas import (
@@ -22,6 +21,8 @@ from nova.files.validation import validate_message_filenames
 from nova.files import IngestionRejected, InputNormalizer
 from nova.files.extractors import STATUS_EMPTY, STATUS_FAILED
 from nova.storage.storage_service import calculate_user_storage, increment_user_storage
+from nova.agents.cleanup import delete_chat_data
+from nova.storage.sorting import newest_first
 from nova.storage.blob import upload_user_file, delete_user_files
 from nova.auth.quota import enforce_daily_file_quota, refund_daily_file_quota
 from nova.llm.openai_service import generate_chat_completion
@@ -182,15 +183,8 @@ async def list_chats(agent_id: Optional[str] = None, current_user: dict = Depend
              "created_at": 1, "updated_at": 1},
         )
 
-    try:
-        docs = await find().sort("updated_at", -1).to_list(length=None)
-    except OperationFailure:
-        # Cosmos DB refuses to sort on a field without an index
-        docs = await find().to_list(length=None)
-        docs.sort(key=lambda doc: str(doc.get("updated_at") or ""), reverse=True)
-
     chats = []
-    for doc in docs:
+    for doc in await newest_first(find, "updated_at"):
         chats.append({
             "id": str(doc["_id"]),
             "title": doc.get("title", "New Chat"),
@@ -381,7 +375,10 @@ async def delete_chat(chat_id: str, current_user: dict = Depends(get_current_use
     if all_files:
         await delete_user_files(current_user["_id"], all_files)
 
-    # 4. Delete the chat document
+    # 4. What the chat's agent runs stored. Before the chat itself, so a failure can be tried again.
+    await delete_chat_data(chat_id, str(current_user["_id"]))
+
+    # 5. Delete the chat document
     result = await _chat_history_collection().delete_one({
         "_id": _chat_object_id(chat_id),
         "user_id": current_user["_id"],
@@ -390,7 +387,7 @@ async def delete_chat(chat_id: str, current_user: dict = Depends(get_current_use
     if result.deleted_count == 0:
         raise HTTPException(status_code=404, detail="Chat not found")
 
-    # 5. Full sync after deletion to account for JSON removal
+    # 6. Full sync after deletion to account for JSON removal
     try:
         await calculate_user_storage(current_user["_id"])
     except Exception as e:

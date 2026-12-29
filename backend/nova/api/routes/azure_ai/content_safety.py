@@ -2,6 +2,7 @@
 routers/content_safety.py
 Content safety analysis endpoint.
 """
+import asyncio
 from typing import Optional, List
 from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel
@@ -35,7 +36,7 @@ async def safety_analysis(request: ContentSafetyRequest, current_user: dict = De
             "AZURE_CONTENT_SAFETY_ENDPOINT", "AZURE_CONTENT_SAFETY_API_KEY"
         ])
 
-        result = analyze_text_safety(request.text, credentials=creds)
+        result = await asyncio.to_thread(analyze_text_safety, request.text, credentials=creds)
         return {"result": result, "status": "success"}
     except HTTPException:
         raise

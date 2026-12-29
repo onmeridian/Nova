@@ -96,7 +96,7 @@ If `hitl_pending` is true, show approval UI.
 Connect WebSocket:
 
 ```text
-/api/ws/trace/{trace_id}
+/api/ws/trace/{trace_id}?ticket={ticket from POST /api/auth/ws-ticket}
 ```
 
 Show live execution state from events.

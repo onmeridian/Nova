@@ -6,7 +6,9 @@ from fastapi import APIRouter, BackgroundTasks, HTTPException, status, Depends, 
 from pydantic import BaseModel, EmailStr, Field
 from bson import ObjectId
 from nova.auth.token_revocation import revoke_token
+import math
 import jwt
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from nova.settings import settings
 from nova.auth.avatar import AvatarUpdate
 from nova.auth.schemas import (
@@ -22,6 +24,7 @@ from nova.auth.schemas import (
     VerifyEmailRequest,
 )
 from nova.auth.service import (
+    BadCredentials,
     authenticate_user,
     refresh_access_token,
     register_user,
@@ -35,7 +38,8 @@ from nova.auth.service import (
     EMAIL_VERIFICATION_HOURS,
 )
 from nova.auth.emails import send_verification_email
-from nova.auth import desktop
+from nova.auth import desktop, login_guard
+from nova.auth.ws_tickets import TICKET_TTL_SECONDS, create_ticket
 from nova.storage.storage_service import calculate_user_storage
 from nova.auth.rate_limiter import enforce_rate_limit, get_client_ip
 from nova.auth.quota import get_daily_file_quota_status, get_daily_quota_status
@@ -123,14 +127,26 @@ async def login(data: UserLogin, request: Request, response: Response):
         response=response,
     )
 
+    wait = await login_guard.seconds_to_wait(normalized_email, client_ip)
+    if wait > 0:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"Too many wrong passwords. Try again in {math.ceil(wait / 60)} minute(s), or reset your password.",
+            headers={"Retry-After": str(wait)},
+        )
+
     logger.info(f"Login attempt for email: {data.email}")
     try:
         result = await authenticate_user(email=data.email, password=data.password)
+        await login_guard.clear_failures(normalized_email)
         logger.info(f"Login successful for email: {data.email}")
         return TokenResponse(
             access_token=result["access_token"],
             refresh_token=result["refresh_token"],
         )
+    except BadCredentials as e:
+        await login_guard.record_failure(normalized_email, client_ip)
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(e)) from e
     except ValueError as e:
         logger.warning(f"Login failed (Value Error): {str(e)}")
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(e))
@@ -140,6 +156,15 @@ async def login(data: UserLogin, request: Request, response: Response):
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Authentication failed. Please try again later.",
         )
+
+
+@router.post("/ws-ticket")
+async def ws_ticket(
+    credentials: HTTPAuthorizationCredentials = Depends(HTTPBearer()),
+    current_user: dict = Depends(get_current_user),
+):
+    """A one-use ticket for opening a live connection (see nova.auth.ws_tickets)."""
+    return {"ticket": await create_ticket(credentials.credentials), "expires_in": TICKET_TTL_SECONDS}
 
 
 @router.post("/desktop/code")

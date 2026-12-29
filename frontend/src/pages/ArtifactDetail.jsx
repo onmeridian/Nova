@@ -42,6 +42,7 @@ export default function ArtifactDetail({ shared = false }) {
 
   const [artifact, setArtifact] = useState(null);
   const [versions, setVersions] = useState([]);
+  const [versionsError, setVersionsError] = useState('');
   const [selectedVersion, setSelectedVersion] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -88,11 +89,12 @@ export default function ArtifactDetail({ shared = false }) {
 
   const loadVersions = useCallback(async (targetId) => {
     if (!targetId || !isAuthenticated) return;
+    setVersionsError('');
     try {
       const list = await apiListArtifactVersions(targetId);
       setVersions(Array.isArray(list) ? list : []);
-    } catch {
-      // non-fatal when unauthenticated
+    } catch (err) {
+      setVersionsError(err.message || 'The version history could not be loaded.');
     }
   }, [isAuthenticated]);
 
@@ -132,6 +134,33 @@ export default function ArtifactDetail({ shared = false }) {
       if (showHistory) loadVersions(updated.artifact_id);
     } catch (err) {
       setActionError(err.message || 'Failed to save changes.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // Restoring adds a new version with the old content, so nothing in the history is lost.
+  const handleRestore = async (version) => {
+    setSaving(true);
+    setActionError('');
+    try {
+      const updated = await apiUpdateArtifact(artifact.artifact_id, {
+        title: version.title,
+        artifact_type: version.artifact_type,
+        language: version.language || null,
+        content: version.content,
+        change_note: `Restored version v${version.version}`,
+      });
+      setArtifact(updated);
+      setDraftTitle(updated.title);
+      setDraftType(updated.artifact_type);
+      setDraftLanguage(updated.language || '');
+      setDraftContent(updated.content);
+      setSelectedVersion(null);
+      flashNotice(`Restored v${version.version} as v${updated.current_version}.`);
+      if (showHistory) loadVersions(updated.artifact_id);
+    } catch (err) {
+      setActionError(err.message || 'The version could not be restored.');
     } finally {
       setSaving(false);
     }
@@ -403,13 +432,25 @@ export default function ArtifactDetail({ shared = false }) {
           <span>
             Viewing version <strong>v{selectedVersion.version}</strong> edited by <strong>{selectedVersion.edited_by_name}</strong> on {formatTimestamp(selectedVersion.created_at)}
           </span>
-          <button
-            type="button"
-            onClick={() => setSelectedVersion(null)}
-            className="font-semibold underline cursor-pointer"
-          >
-            Back to latest (v{artifact.current_version})
-          </button>
+          <span className="flex items-center gap-3 shrink-0">
+            {artifact.can_edit && !editing && (
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => handleRestore(selectedVersion)}
+                className="font-semibold underline cursor-pointer disabled:opacity-50"
+              >
+                Restore this version
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setSelectedVersion(null)}
+              className="font-semibold underline cursor-pointer"
+            >
+              Back to latest (v{artifact.current_version})
+            </button>
+          </span>
         </div>
       )}
 
@@ -532,7 +573,18 @@ export default function ArtifactDetail({ shared = false }) {
               </button>
             </div>
 
-            {versions.length === 0 ? (
+            {versionsError ? (
+              <p role="alert" className="text-xs text-text-secondary">
+                {versionsError}{' '}
+                <button
+                  type="button"
+                  onClick={() => loadVersions(artifact.artifact_id)}
+                  className="font-semibold underline cursor-pointer"
+                >
+                  Try again
+                </button>
+              </p>
+            ) : versions.length === 0 ? (
               <p className="text-xs text-text-muted">No versions found.</p>
             ) : (
               <ul className="space-y-2 max-h-[500px] overflow-y-auto">

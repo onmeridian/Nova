@@ -162,6 +162,7 @@ async def resume_tool_execution(
                 blueprint=agent,
                 query=continuation.get("query") or "Continue the approved task",
                 trace_id=execution.get("trace_id"),
+                pii_map=continuation.get("pii_map") or {},
                 pre_approved_plan=remaining,
                 blackboard=blackboard,
                 user_id=user_id,
@@ -171,6 +172,7 @@ async def resume_tool_execution(
                 file_ids=execution.get("file_ids") or [],
                 agent_run_id=execution.get("agent_run_id") or "",
             )
+            resumed.pop("pii_map", None)
         else:
             resumed = {"status": "success", "message": str(tool_result.data or "Tool completed")}
 

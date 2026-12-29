@@ -50,6 +50,10 @@ Be exhaustive and professional. Incorporate visual tags, detected objects, and O
 """
 
 
+class SummaryFailed(RuntimeError):
+    """The message is written for the user."""
+
+
 class AzureOpenAIService:
     """Uses Azure OpenAI GPT-4 to generate video summaries and insights."""
 
@@ -77,7 +81,7 @@ class AzureOpenAIService:
         Returns dict with concise_summary, key_highlights, topics, sentiment, timeline.
         """
         if not self._is_configured():
-            return self._mock_summary(frame_analyses, transcript_segments, video_metadata)
+            raise SummaryFailed("The video could not be summarised, because Azure OpenAI is not set up for videos.")
 
         user_content = self._build_prompt(frame_analyses, transcript_segments, video_metadata)
 
@@ -126,13 +130,13 @@ class AzureOpenAIService:
 
         except json.JSONDecodeError as e:
             logger.error(f"Failed to parse GPT-4 response as JSON: {e}")
-            return self._mock_summary(frame_analyses, transcript_segments, video_metadata, error=str(e))
+            raise SummaryFailed("The video could not be summarised. Please try again.") from e
         except httpx.HTTPStatusError as e:
             logger.error(f"OpenAI API error: {e.response.status_code} – {e.response.text}")
-            return self._mock_summary(frame_analyses, transcript_segments, video_metadata, error=str(e))
+            raise SummaryFailed("The video could not be summarised. Please try again.") from e
         except Exception as e:
             logger.error(f"OpenAI API call failed: {e}")
-            return self._mock_summary(frame_analyses, transcript_segments, video_metadata, error=str(e))
+            raise SummaryFailed("The video could not be summarised. Please try again.") from e
 
     def _build_prompt(
         self,
@@ -165,55 +169,3 @@ class AzureOpenAIService:
             )
 
         return "\n".join(parts)
-
-    def _mock_summary(
-        self,
-        frame_analyses: List[Dict[str, Any]],
-        transcript_segments: List[Dict[str, Any]],
-        video_metadata: Dict[str, Any],
-        error: str = None,
-    ) -> Dict[str, Any]:
-        """Return a mock summary when OpenAI is not configured."""
-        note = (
-            "Azure OpenAI credentials not configured"
-            if not error
-            else f"API error: {error}"
-        )
-        duration = video_metadata.get("duration_seconds", 0)
-
-        return {
-            "concise_summary": (
-                f"[Demo] This is a {duration:.0f}-second video. "
-                f"{len(frame_analyses)} frames and {len(transcript_segments)} speech segments were analyzed. "
-                f"Note: {note}. Configure your Azure OpenAI credentials for real summarization."
-            ),
-            "key_highlights": [
-                f"Video duration: {duration:.1f} seconds",
-                f"Frames extracted: {len(frame_analyses)}",
-                f"Speech segments: {len(transcript_segments)}",
-                "Demo mode – no GPT analysis performed",
-            ],
-            "topics": ["video-analysis", "demo", "azure-ai"],
-            "sentiment": {
-                "overall": "neutral",
-                "score": 0.0,
-                "breakdown": {"positive": 0.33, "negative": 0.0, "neutral": 0.67},
-            },
-            "timeline": [
-                {
-                    "timestamp_seconds": 0.0,
-                    "event_type": "scene_change",
-                    "description": "Video begins",
-                },
-                {
-                    "timestamp_seconds": duration / 2,
-                    "event_type": "highlight",
-                    "description": "Mid-point of video",
-                },
-                {
-                    "timestamp_seconds": duration,
-                    "event_type": "scene_change",
-                    "description": "Video ends",
-                },
-            ],
-        }

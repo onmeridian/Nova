@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from datetime import datetime, timezone
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 from bson import ObjectId
@@ -421,6 +422,7 @@ def test_artifact_remains_available_after_source_chat_is_deleted(monkeypatch):
     )
 
     # Delete the source chat
+    monkeypatch.setattr(chat_routes, "delete_chat_data", AsyncMock())
     deleted = _run(chat_routes.delete_chat(str(chat_oid), user_with_oid))
     assert deleted["status"] == "deleted"
     assert _run(db["chats"].find_one({"_id": chat_oid})) is None

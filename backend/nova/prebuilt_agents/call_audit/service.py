@@ -179,6 +179,25 @@ def _run_agent_analysis(agent_client: Optional[AzureAgentClient], transcript_tex
 
 
 
+class PartNotTranscribed(RuntimeError):
+    def __init__(self) -> None:
+        super().__init__(
+            "Part of the recording could not be transcribed, so it was not analysed. Please try again."
+        )
+
+
+async def _all_or_nothing(tasks: list) -> list:
+    """The same tasks, finished. A missing part would give a result about half a conversation."""
+    try:
+        await asyncio.gather(*tasks)
+    except BaseException:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        raise
+    return tasks
+
+
 async def _transcribe_with_rest_api(wav_path: str) -> dict:
     """Parallelized transcription pipeline with HTTP/2 and global client."""
     if not os.path.exists(wav_path):
@@ -234,8 +253,8 @@ async def _transcribe_with_rest_api(wav_path: str) -> dict:
         "Accept": "application/json",
     }
 
-    # 🚀 ULTRA FAST PATH FOR SMALL AUDIO (<= 3 min)
-    if duration_sec <= 180:
+    # One request is enough for very short audio. Azure reads at most 60 seconds per request.
+    if duration_sec <= 55:
         logger.info("⚡ Using FAST PATH for small audio")
     
         try:
@@ -280,6 +299,7 @@ async def _transcribe_with_rest_api(wav_path: str) -> dict:
             chunk_payload = pcm_data[start_byte:end_byte]
             if not chunk_payload: return None
 
+            problem = "Azure Speech was too busy"
             retries = 3
             backoff = 1
 
@@ -293,13 +313,18 @@ async def _transcribe_with_rest_api(wav_path: str) -> dict:
                         backoff *= 2
                         continue
                     if response.status_code != 200:
+                        problem = f"status {response.status_code}"
                         if attempt == retries - 1:
                             logger.warning(
                                 "STT chunk %s failed with status %s",
                                 i,
                                 response.status_code,
                             )
-                        return None
+                        if response.status_code < 500:
+                            break
+                        await asyncio.sleep(backoff)
+                        backoff *= 2
+                        continue
                     result = response.json()
 
                     if result.get("RecognitionStatus") == "Success":
@@ -323,27 +348,26 @@ async def _transcribe_with_rest_api(wav_path: str) -> dict:
                             "offset_seconds": absolute_start,
                             "duration_seconds": result.get("Duration", 0) / 10_000_000,
                         }
-                    if attempt == retries - 1:
-                        logger.warning(
-                            "STT chunk %s recognition status: %s",
-                            i,
-                            result.get("RecognitionStatus"),
-                        )
+                    if result.get("RecognitionStatus") != "Error":
+                        return None  # nobody speaks in this part
+                    problem = "recognition error"
 
                 except Exception as exc:
+                    problem = repr(exc)
                     if attempt == retries - 1:
                         logger.warning("STT chunk %s failed with exception: %r", i, exc)
                     await asyncio.sleep(backoff)
                     backoff *= 2
 
-            return None
+            logger.error("STT chunk %s gave up: %s", i, problem)
+            raise PartNotTranscribed()
 
     tasks = [asyncio.create_task(_transcribe_single_chunk(i)) for i in range(num_chunks)]
     segments = []
     transcript_parts = []
     speaker_counter = 0
 
-    for coro in asyncio.as_completed(tasks):
+    for coro in asyncio.as_completed(await _all_or_nothing(tasks)):
         cr = await coro
         if cr:
             speaker_counter += 1
@@ -395,8 +419,10 @@ async def _transcribe_with_rest_api(wav_path: str) -> dict:
                         i,
                         response.status_code,
                     )
-                    return None
+                    raise PartNotTranscribed()
                 result = response.json()
+                if result.get("RecognitionStatus") == "Error":
+                    raise PartNotTranscribed()
                 if result.get("RecognitionStatus") != "Success":
                     return None
                 nbest = result.get("NBest", [])
@@ -413,9 +439,11 @@ async def _transcribe_with_rest_api(wav_path: str) -> dict:
                     "offset_seconds": absolute_start,
                     "duration_seconds": result.get("Duration", 0) / 10_000_000,
                 }
+            except PartNotTranscribed:
+                raise
             except Exception as exc:
                 logger.warning("Conservative STT chunk %s failed with exception: %r", i, exc)
-                return None
+                raise PartNotTranscribed() from exc
 
     conservative_tasks = [
         asyncio.create_task(_transcribe_conservative_chunk(i))
@@ -424,7 +452,7 @@ async def _transcribe_with_rest_api(wav_path: str) -> dict:
     conservative_segments = []
     conservative_transcript_parts = []
     speaker_counter = 0
-    for coro in asyncio.as_completed(conservative_tasks):
+    for coro in asyncio.as_completed(await _all_or_nothing(conservative_tasks)):
         cr = await coro
         if cr:
             speaker_counter += 1
@@ -574,6 +602,8 @@ async def analyze_audio(audio_path: str):
         # parts = [transcript[i:i+GPT_CHUNK_MAX_CHARS] for i in range(0, len(transcript), GPT_CHUNK_MAX_CHARS)]
         analysis_tasks = [loop.run_in_executor(None, _run_agent_analysis, agent_client, p, segment_context) for p in parts]
         results = await asyncio.gather(*analysis_tasks)
+        if any(not isinstance(r.get("analysis"), dict) or "error" in r["analysis"] for r in results):
+            raise Exception("Part of the call could not be analysed, so there is no result. Please try again.")
 
         # 🚀 MERGE CHUNKS (Fixes "N/A" in frontend)
         final_analysis = _merge_analysis_results([r.get("analysis") for r in results])

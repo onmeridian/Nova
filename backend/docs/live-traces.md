@@ -1,11 +1,11 @@
 # Live agent traces
 
 Connect to `/api/ws/trace/{trace_id}` before starting a custom agent run.
-Use `wss://` on the deployed HTTPS site. Browser clients supply their existing
-JWT access token using the `token` (or `access_token`) query parameter; clients
+Use `wss://` on the deployed HTTPS site. Browser clients first call
+`POST /api/auth/ws-ticket` with their access token and connect with
+`?ticket=<ticket>`; a ticket works once and expires after 30 seconds. Clients
 that support custom headers can use `Authorization: Bearer <access_token>`.
-Refresh tokens are rejected. Query tokens should be redacted from proxy and
-access logs.
+Access tokens in the address are not accepted, because addresses are logged.
 
 Wait for the WebSocket's `open` event, then call
 `POST /api/agents/{agent_id}/run` as the same authenticated user:

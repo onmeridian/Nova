@@ -1058,6 +1058,7 @@ async def _switch_off_public_link(agent_id: str, user_id: str) -> None:
 
 
 async def delete_custom_agent(agent_id: str, user_id: str) -> None:
+    from nova.agents.cleanup import delete_agent_data
     from nova.storage.runtime_store import AgentRuntimeStore
 
     oid = _safe_object_id(agent_id, "agent id")
@@ -1070,6 +1071,7 @@ async def delete_custom_agent(agent_id: str, user_id: str) -> None:
     # instead of leaving a public link with no agent behind it.
     await _switch_off_public_link(_runtime_agent_id(agent), user_id)
     await AgentRuntimeStore.clear_agent_history(_runtime_agent_id(agent), user_id)
+    await delete_agent_data(agent, _runtime_agent_id(agent), user_id)
     result = await _collection().delete_one(
         {"_id": oid, "agent_kind": "custom", "user_id": user_id,
          "name_claim": agent.get("name_claim")}
@@ -1407,34 +1409,18 @@ async def export_custom_agent_blueprint(agent_id: str, user_id: str) -> tuple[di
 
 
 def _build_portable_agent_zip(blueprint: dict, filename_stem: str) -> str:
-    backend_root = str(BACKEND_ROOT)
+    """The agent's own definition. Nova's source code is not part of it."""
+    import json
+
     descriptor, zip_path = tempfile.mkstemp(prefix=f"{filename_stem}_", suffix=".zip")
     os.close(descriptor)
-    skip_dirs = {"__pycache__", ".chroma", ".git", "uploads", "outputs", "static"}
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as archive:
-        import json
-
         archive.writestr("agent.json", json.dumps(blueprint, indent=2, default=str))
-        for source_name in ("runner_stub.py", "requirements.txt", ".env.example"):
-            source_path = os.path.join(backend_root, source_name)
-            if os.path.isfile(source_path):
-                archive.write(source_path, source_name)
-        package_root = os.path.join(backend_root, "nova")
-        for root, directories, files in os.walk(package_root):
-            directories[:] = [name for name in directories if name not in skip_dirs]
-            for filename in files:
-                if filename.endswith((".pyc", ".pyo")):
-                    continue
-                source_path = os.path.join(root, filename)
-                relative = os.path.relpath(source_path, backend_root).replace("\\", "/")
-                archive.write(source_path, relative)
         archive.writestr(
             "README.txt",
-            "Meridian portable custom agent\n\n"
-            "1. Install Python and run: pip install -r requirements.txt\n"
-            "2. Copy .env.example to .env and configure required services.\n"
-            "3. Run: python runner_stub.py\n"
-            "4. Keep agent.json, runner_stub.py, and nova/ together.\n",
+            "Meridian Nova custom agent\n\n"
+            "agent.json holds this agent's instructions, roles and tool names.\n"
+            "It does not include Nova itself, knowledge files, connections or keys.\n",
         )
     return zip_path
 
