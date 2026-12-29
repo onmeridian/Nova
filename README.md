@@ -1,68 +1,46 @@
+```text
+     █                                   ▄▄    ▄▄
+  ▀▄ █ ▄▀    ▄  ▄  ▄▄  ▄   ▄  ▄▄        ████  ████    ▄   ▄ ▄▄▄ ▄▄▄  ▄ ▄▄▄  ▄  ▄▄  ▄  ▄
+▄▄▄▄███▄▄▄▄  █▀▄█ █  █ █   █ █▄▄█        ████  ████   █▀▄▀█ █▄  █▄▄▀ █ █  █ █ █▄▄█ █▀▄█
+   ▄▀█▀▄     █  █ ▀▄▄▀  ▀▄▀  █  █     ▄█▄ ████  ████  █   █ █▄▄ █ ▀▄ █ █▄▄▀ █ █  █ █  █
+  ▀  █  ▀                             ▀█▀  ▀▀    ▀▀
+     ▀
+```
+
 <div align="center">
-
-<pre>
-⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛
-⬛⬛⬛⬛⬛⬛🟪⬛⬛⬛⬛⬛⬛
-⬛⬛⬛⬛⬛⬛🟪⬛⬛⬛⬛⬛⬛
-⬛⬛⬛⬜⬛⬛🟪⬛⬛⬜⬛⬛⬛
-⬛⬛⬛⬛⬜⬛🟪⬛⬜⬛⬛⬛⬛
-⬛⬛⬛⬛⬛🟪🟪🟪⬛⬛⬛⬛⬛
-⬛🟪🟪🟪🟪🟪🟪🟪🟪🟪🟪🟪⬛
-⬛⬛⬛⬛⬛🟪🟪🟪⬛⬛⬛⬛⬛
-⬛⬛⬛⬛⬜⬛🟪⬛⬜⬛⬛⬛⬛
-⬛⬛⬛⬜⬛⬛🟪⬛⬛⬜⬛⬛⬛
-⬛⬛⬛⬛⬛⬛🟪⬛⬛⬛⬛⬛⬛
-⬛⬛⬛⬛⬛⬛🟪⬛⬛⬛⬛⬛⬛
-⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛
-</pre>
-
-<pre>
-███╗   ██╗ ██████╗ ██╗   ██╗ █████╗ 
-████╗  ██║██╔═══██╗██║   ██║██╔══██╗
-██╔██╗ ██║██║   ██║██║   ██║███████║
-██║╚██╗██║██║   ██║╚██╗ ██╔╝██╔══██║
-██║ ╚████║╚██████╔╝ ╚████╔╝ ██║  ██║
-╚═╝  ╚═══╝ ╚═════╝   ╚═══╝  ╚═╝  ╚═╝
-</pre>
 
 ### An agentic AI platform you can run on your own machine and build on.
 
-<sub>BUILT BY</sub>
+![Python](https://img.shields.io/badge/Python-3.12-6a4bff?style=flat-square)
+![FastAPI](https://img.shields.io/badge/API-FastAPI-6a4bff?style=flat-square)
+![React](https://img.shields.io/badge/React-19-6a4bff?style=flat-square)
+![Vite](https://img.shields.io/badge/Vite-8-6a4bff?style=flat-square)
+![MongoDB](https://img.shields.io/badge/Database-MongoDB-6a4bff?style=flat-square)
+![Ollama](https://img.shields.io/badge/Local_models-Ollama-6a4bff?style=flat-square)
 
-<img src="frontend/public/meridian-logo.png" alt="Meridian" width="260">
-
-<br>
-
-![Python](https://img.shields.io/badge/Python-3.12-6a4bff?style=for-the-badge&logo=python&logoColor=white)
-![FastAPI](https://img.shields.io/badge/FastAPI-6a4bff?style=for-the-badge&logo=fastapi&logoColor=white)
-![React](https://img.shields.io/badge/React-19-6a4bff?style=for-the-badge&logo=react&logoColor=white)
-![Vite](https://img.shields.io/badge/Vite-8-6a4bff?style=for-the-badge&logo=vite&logoColor=white)
-![MongoDB](https://img.shields.io/badge/MongoDB-6a4bff?style=for-the-badge&logo=mongodb&logoColor=white)
-![Ollama](https://img.shields.io/badge/Ollama-6a4bff?style=for-the-badge&logo=ollama&logoColor=white)
-
-**[Quick start](#-quick-start)** ·
-**[Features](#-features)** ·
-**[How it works](#-how-it-works)** ·
-**[Configuration](#-configuration)** ·
-**[Docs](#-documentation)**
+**[Quick start](#quick-start)** ·
+**[Features](#features)** ·
+**[How it works](#how-it-works)** ·
+**[Configuration](#configuration)** ·
+**[Documentation](#documentation)**
 
 </div>
 
 ---
 
-## ✨ Features
+## Features
 
-| | |
+| Feature | What you can do |
 |---|---|
-| 🛠️ **Agent builder** | Describe the agent you want in plain language, then edit and run it |
-| 🤖 **Prebuilt agents** | Call audit, compliance, legal, recruitment, invoice finance, data insights and more |
-| 🧠 **Your choice of model** | Local models through Ollama, or your own OpenAI, Azure OpenAI, Anthropic or OpenAI-compatible key |
-| 🔌 **Tools and MCP** | Built-in tools and external MCP servers, managed through a governed catalog |
-| ✋ **Human approval** | Review an agent's plan before it runs |
-| 📄 **Files and memory** | Upload documents, extract their content and give agents searchable memory |
-| 🎨 **Artifacts** | Save, view and share what your agents create |
+| **Agent builder** | Describe the agent you want in plain language, then edit and run it |
+| **Prebuilt agents** | Call audit, compliance, legal, recruitment, invoice finance, data insights and more |
+| **Your choice of model** | Local models through Ollama, or your own OpenAI, Azure OpenAI, Anthropic or OpenAI-compatible key |
+| **Tools and MCP** | Built-in tools and external MCP servers, managed through a governed catalog |
+| **Human approval** | Review an agent's plan before it runs |
+| **Files and memory** | Upload documents, extract their content and give agents searchable memory |
+| **Artifacts** | Save, view and share what your agents create |
 
-## 🚀 Quick start
+## Quick start
 
 ### 1. Install what you need
 
@@ -122,18 +100,18 @@ npm run dev
 
 ### 4. Open Nova
 
-| | URL |
+| Service | URL |
 |---|---|
-| 🌐 **Web app** | http://localhost:5173 |
-| ⚙️ **API** | http://127.0.0.1:5000 |
-| 📚 **API docs** | http://127.0.0.1:5000/docs |
+| **Web app** | http://localhost:5173 |
+| **API** | http://127.0.0.1:5000 |
+| **API docs** | http://127.0.0.1:5000/docs |
 
 Register an account to get started. Accounts live in your local database.
 
 > [!NOTE]
 > The first run and the first file upload can take a few minutes because local models are downloaded once.
 
-## 🧭 How it works
+## How it works
 
 Custom agent requests go through an orchestration workflow with these main stages:
 
@@ -151,7 +129,7 @@ flowchart LR
     class S,P,C,E,V,F nova
 ```
 
-## 🗂️ Project structure
+## Project structure
 
 ```text
 Nova/
@@ -171,7 +149,7 @@ Nova/
     └── tests/
 ```
 
-## 🔧 Configuration
+## Configuration
 
 Settings live in `backend/.env`. The defaults work locally without an Azure account.
 
@@ -185,7 +163,7 @@ Settings live in `backend/.env`. The defaults work locally without an Azure acco
 See [`backend/.env.example`](backend/.env.example) for the full list.
 
 <details>
-<summary><b>☁️ Features that need a cloud key</b></summary>
+<summary><b>Features that need a cloud key</b></summary>
 
 <br>
 
@@ -203,7 +181,7 @@ Password-reset email also needs an email service.
 > [!IMPORTANT]
 > Nova Code needs a desktop app that is not part of this edition, so it cannot connect to a folder.
 
-## 🧪 Run the tests
+## Run the tests
 
 **Backend**
 
@@ -221,7 +199,7 @@ cd frontend
 npm test
 ```
 
-## 📖 Documentation
+## Documentation
 
 | Guide | What it covers |
 |---|---|
@@ -235,8 +213,6 @@ npm test
 ---
 
 <div align="center">
-
-<img src="frontend/public/meridian-icon.png" alt="Meridian" width="36">
 
 <sub><b>Nova</b> by <b>Meridian</b></sub>
 
