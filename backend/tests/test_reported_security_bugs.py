@@ -3,6 +3,7 @@
 import asyncio
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 from bson import ObjectId
@@ -136,7 +137,7 @@ def test_134_an_upload_name_cannot_leave_the_users_folder(name):
 
 
 def test_204_a_malformed_chat_id_is_not_found(monkeypatch):
-    monkeypatch.setattr(chat_routes, "get_db", lambda: {"chats": None})
+    monkeypatch.setattr(chat_routes, "get_db", lambda: {"chats": MagicMock()})
     user = {"_id": USER}
     for call in (
         lambda: chat_routes.get_chat("not-an-id", user),

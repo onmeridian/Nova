@@ -202,10 +202,10 @@ runs only what the change needs:
 
 | You changed | What runs |
 | --- | --- |
-| One module, for example Nova Code or Agent Builder | that module's tests |
+| One module, for example Nova Code or Agent Builder | that module's tests; a backend change runs its frontend tests too |
 | Any backend file | also ruff on the changed lines, the layer rules and the smoke test |
-| Any frontend file | also eslint and the production build |
-| Shared code (settings, storage, dependencies) or a file no module lists | every module's tests on that side |
+| Any backend or frontend file | also eslint and the frontend production build |
+| Shared code (settings, storage, dependencies) or a file no module lists | every module's tests; frontend changes run only the frontend's |
 | Only documentation | nothing |
 
 The modules, their files and their tests are listed in `.github/ci/modules.json`. A new
@@ -215,6 +215,27 @@ branch would run:
 ```powershell
 python .github/ci/select_modules.py --base origin/main
 ```
+
+## Checks before every push
+
+`git push` first runs the same checks on your machine, and stops if any of them fails. It
+also stops for uncommitted changes, private files such as `.env`, keys and merge-conflict
+text. `npm install` in `frontend/` turns this on. To turn it on by hand:
+
+```powershell
+git config core.hooksPath .githooks
+```
+
+It needs the backend packages in `backend/.venv` and the frontend packages installed, as in
+[Quick start](#quick-start). To use a Python environment kept somewhere else, set
+`NOVA_PYTHON` to its Python. To run the checks without pushing:
+
+```powershell
+python .github/ci/preflight.py
+```
+
+Only `uday-8898` and `vinaysaraswat2001` (their git `user.name`) may skip it, with
+`git -c nova.skip=true push`. GitHub still runs its own checks on the pull request.
 
 ## Documentation
 

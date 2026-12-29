@@ -20,9 +20,9 @@
       "frontend/src/config/*",
       "frontend/src/services/http.js"
     ],
-    "both": [".github/ci/*", ".github/workflows/*", ".github/actions/*"]
+    "both": [".github/ci/*", ".github/workflows/*", ".github/actions/*", ".githooks/*"]
   },
-  "ignored": ["*.md", "backend/docs/*", "frontend/docs/*", ".gitignore", "*/.gitignore", "*/.gitattributes"],
+  "ignored": ["*.md", "backend/docs/*", "frontend/docs/*", ".gitignore", "*/.gitignore", "*.gitattributes"],
   "modules": {
     "Nova Code": {
       "paths": [

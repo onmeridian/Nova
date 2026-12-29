@@ -39,6 +39,8 @@ jobs:
           python-version: "3.12"
       - name: Test the CI scripts
         run: python -m unittest discover -s .github/ci -p "test_*.py"
+      - name: Look for private files, keys and merge-conflict text
+        run: python .github/ci/sanity.py --base "${BASE:-HEAD}"
       - id: select
         run: |
           if [ -n "$BASE" ]; then

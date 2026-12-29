@@ -1,0 +1,11 @@
+#!/bin/sh
+# Runs the same checks as GitHub before anything leaves this machine.
+# Turned on by `npm install` in frontend/, or: git config core.hooksPath .githooks
+cd "$(git rev-parse --show-toplevel)" || exit 1
+for python in "$NOVA_PYTHON" backend/.venv/Scripts/python.exe backend/.venv/bin/python python3 python; do
+    if [ -n "$python" ] && "$python" -c "import sys; sys.exit(sys.version_info < (3, 9))" 2>/dev/null; then
+        exec "$python" .github/ci/preflight.py --hook
+    fi
+done
+echo "Push stopped: Python was not found, so the checks cannot run."
+exit 1
