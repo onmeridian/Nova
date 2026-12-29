@@ -9,7 +9,7 @@ import subprocess
 import sys
 import threading
 from pathlib import Path
-from typing import Callable, Optional
+from collections.abc import Callable
 from urllib.parse import urlsplit, urlunsplit
 
 MAX_STATUS_ENTRIES = 2000
@@ -122,7 +122,7 @@ class GitOps:
     def _has_head(self) -> bool:
         return self._git("rev-parse", "--verify", "-q", "HEAD", check=False).returncode == 0
 
-    def _current(self) -> Optional[str]:
+    def _current(self) -> str | None:
         name = _decode(self._git("branch", "--show-current").stdout).strip()
         return name or None
 
@@ -207,7 +207,7 @@ class GitOps:
         after = _decode(full.read_bytes()) if full.is_file() else ""
         return {"before": index, "after": after}
 
-    def diff(self, path: Optional[str] = None, staged: bool = False) -> dict:
+    def diff(self, path: str | None = None, staged: bool = False) -> dict:
         self._need_repo()
         args = ["diff", "--no-color", "--no-ext-diff"]
         if staged:
@@ -233,7 +233,7 @@ class GitOps:
             self._git("rm", "-q", "--cached", "-r", "--", *rels)
         return {}
 
-    def commit(self, message: str, paths: Optional[list] = None) -> dict:
+    def commit(self, message: str, paths: list | None = None) -> dict:
         self._need_repo()
         if not isinstance(message, str) or not message.strip():
             raise GitError("bad_arguments", "A commit message is required.")
@@ -295,8 +295,8 @@ class GitOps:
             env["GIT_SSH_COMMAND"] = "ssh -o BatchMode=yes"  # no hidden host-key or passphrase prompt
         return env
 
-    def push(self, on_output: Optional[Callable[[str], None]] = None,
-             on_start: Optional[Callable[[subprocess.Popen], None]] = None) -> dict:
+    def push(self, on_output: Callable[[str], None] | None = None,
+             on_start: Callable[[subprocess.Popen], None] | None = None) -> dict:
         self._need_repo()
         branch = self._current()
         if branch is None:
