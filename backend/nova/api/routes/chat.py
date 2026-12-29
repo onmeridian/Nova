@@ -21,6 +21,9 @@ from nova.files.validation import validate_message_filenames
 from nova.files import IngestionRejected, InputNormalizer
 from nova.files.extractors import STATUS_EMPTY, STATUS_FAILED
 from nova.storage.storage_service import calculate_user_storage, increment_user_storage
+from nova.agents.cleanup import delete_chat_data
+from nova.storage import chat_messages
+from nova.storage.sorting import newest_first
 from nova.storage.blob import upload_user_file, delete_user_files
 from nova.auth.quota import enforce_daily_file_quota, refund_daily_file_quota
 from nova.llm.openai_service import generate_chat_completion
@@ -174,21 +177,22 @@ async def list_chats(agent_id: Optional[str] = None, current_user: dict = Depend
     if agent_id is not None:
         query["agent_id"] = agent_id if agent_id != "null" else None
 
-    cursor = _chat_history_collection().find(
-        query,
-        {"messages": {"$slice": -1}, "user_id": 1, "title": 1, "agent_id": 1,
-         "created_at": 1, "updated_at": 1},
-    ).sort("updated_at", -1)
+    def find():
+        return _chat_history_collection().find(
+            query,
+            {"messages": {"$slice": -1}, "message_seq": 1, "user_id": 1, "title": 1, "agent_id": 1,
+             "created_at": 1, "updated_at": 1},
+        )
 
     chats = []
-    async for doc in cursor:
+    for doc in await newest_first(find, "updated_at"):
         chats.append({
             "id": str(doc["_id"]),
             "title": doc.get("title", "New Chat"),
             "agent_id": doc.get("agent_id"),
             "created_at": doc.get("created_at", ""),
             "updated_at": doc.get("updated_at", ""),
-            "message_count": len(doc.get("messages", [])),
+            "message_count": 1 if doc.get("messages") or doc.get("message_seq") else 0,  # only "empty or not"
         })
     return chats
 
@@ -207,7 +211,7 @@ async def get_chat(chat_id: str, current_user: dict = Depends(get_current_user))
         "user_id": doc["user_id"],
         "title": doc.get("title", "New Chat"),
         "agent_id": doc.get("agent_id"),
-        "messages": doc.get("messages", []),
+        "messages": await chat_messages.read(get_db(), doc),
         "created_at": doc.get("created_at", ""),
         "updated_at": doc.get("updated_at", ""),
     }
@@ -217,32 +221,31 @@ async def get_chat(chat_id: str, current_user: dict = Depends(get_current_user))
 async def update_chat(chat_id: str, body: UpdateChatRequest, current_user: dict = Depends(get_current_user)):
     """Add a message, atomically remove the last turn (1-2 messages), or update title."""
     now = datetime.now(timezone.utc).isoformat()
-    owner_filter = {"_id": _chat_object_id(chat_id), "user_id": current_user["_id"]}
+    chat_oid = _chat_object_id(chat_id)
     msg_dict = None
 
     if body.message and body.message.role == "user":
         validate_message_filenames(body.message.files or [])
 
     if body.remove_last_count:
-        for idx in range(body.remove_last_count):
-            pop_res = await _chat_history_collection().update_one(
-                owner_filter,
-                {"$pop": {"messages": 1}, "$set": {"updated_at": now}},
-            )
-            if idx == 0 and pop_res.matched_count == 0:
-                raise HTTPException(status_code=404, detail="Chat not found")
+        if not await chat_messages.remove_last(get_db(), chat_oid, current_user["_id"], body.remove_last_count, now):
+            raise HTTPException(status_code=404, detail="Chat not found")
 
-    update: dict = {"$set": {"updated_at": now}}
+    fields = {"updated_at": now}
     if body.message:
         msg_dict = body.message.model_dump()
         msg_dict["timestamp"] = now
-        update["$push"] = {"messages": msg_dict}
 
     if body.title:
-        update["$set"]["title"] = body.title
+        fields["title"] = body.title
 
-    result = await _chat_history_collection().update_one(owner_filter, update)
-    if result.matched_count == 0:
+    if msg_dict:
+        found = await chat_messages.append(get_db(), chat_oid, current_user["_id"], [msg_dict], fields)
+    else:
+        result = await _chat_history_collection().update_one(
+            {"_id": chat_oid, "user_id": current_user["_id"]}, {"$set": fields})
+        found = result.matched_count > 0
+    if not found:
         raise HTTPException(status_code=404, detail="Chat not found")
 
     # Track storage for the new message
@@ -276,7 +279,7 @@ async def upload_chat_file(
         raise HTTPException(status_code=404, detail="Chat not found")
 
     max_files_per_chat = getattr(settings, "MAX_FILES_PER_CHAT", 5)
-    existing_message_files = sum(len(msg.get("files") or []) for msg in chat.get("messages", []))
+    existing_message_files = sum(len(msg.get("files") or []) for msg in await chat_messages.read(get_db(), chat))
     tracked_uploads = int(chat.get("uploaded_file_count") or 0)
     current_chat_files = max(existing_message_files, tracked_uploads)
     if current_chat_files >= max_files_per_chat:
@@ -364,7 +367,7 @@ async def delete_chat(chat_id: str, current_user: dict = Depends(get_current_use
 
     # 2. Extract all files from all messages
     all_files = []
-    for msg in chat.get("messages", []):
+    for msg in await chat_messages.read(get_db(), chat):
         if msg.get("files"):
             all_files.extend(msg["files"])
 
@@ -372,7 +375,11 @@ async def delete_chat(chat_id: str, current_user: dict = Depends(get_current_use
     if all_files:
         await delete_user_files(current_user["_id"], all_files)
 
-    # 4. Delete the chat document
+    # 4. What the chat's agent runs stored. Before the chat itself, so a failure can be tried again.
+    await delete_chat_data(chat_id, str(current_user["_id"]))
+    await chat_messages.delete_all(get_db(), chat["_id"], current_user["_id"])
+
+    # 5. Delete the chat document
     result = await _chat_history_collection().delete_one({
         "_id": _chat_object_id(chat_id),
         "user_id": current_user["_id"],
@@ -381,7 +388,7 @@ async def delete_chat(chat_id: str, current_user: dict = Depends(get_current_use
     if result.deleted_count == 0:
         raise HTTPException(status_code=404, detail="Chat not found")
 
-    # 5. Full sync after deletion to account for JSON removal
+    # 6. Full sync after deletion to account for JSON removal
     try:
         await calculate_user_storage(current_user["_id"])
     except Exception as e:

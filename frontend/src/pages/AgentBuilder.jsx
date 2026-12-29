@@ -13,6 +13,7 @@ import { buildPreviewQuery } from '../services/agentPreviewQuery.js';
 import AgentPreview from '../components/AgentPreview';
 import AnimationPopup from '../components/AnimationPopup';
 import AgentDNAEditor from '../components/AgentDNAEditor';
+import { withoutDuplicateNames } from '../utils/fileNames';
 import { apiCreateAgent, apiPreviewAgent, apiUploadFile, apiDeleteAgentFile } from '../services/api';
 
 const STARTERS = [
@@ -84,13 +85,9 @@ export default function AgentBuilder() {
       return;
     }
 
-    // Filter out files that are already attached by matching name and size
-    const existingKeys = new Set(uploadedFiles.map(f => `${f.name}_${f.size}`));
-    const filesToUpload = selectedFiles.filter(f => !existingKeys.has(`${f.name}_${f.size}`));
-
-    if (!filesToUpload.length) {
-      return;
-    }
+    const { files: filesToUpload, duplicates } = withoutDuplicateNames(selectedFiles, uploadedFiles);
+    if (duplicates.length) showToast(`Already added: ${duplicates.join(', ')}`);
+    if (!filesToUpload.length) return;
 
     setIsUploadingFiles(true);
     try {

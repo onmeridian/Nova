@@ -1,15 +1,11 @@
 // Browser-local, per-user record of WHICH conversations exist, plus which ones
 // the user pinned.
 //
-// Why this exists: on this deployment `GET /api/chats` cannot enumerate history.
-// It sorts on `updated_at` (Agent-Integration/routers/chat.py list_chats) and the
-// CosmosDB `chats` collection indexes only `_id`, so Cosmos rejects the query and
-// the endpoint 500s. The single-chat route `GET /api/chats/{id}` has no sort and
-// works fine — so we remember the ids here and rehydrate each conversation from
-// the real database. Message content is therefore always server-truth; this file
-// only remembers what to ask for. Once the backend adds the `updated_at` index,
-// loadChats() prefers the server list again and this quietly becomes a warm
-// cache — no code change needed.
+// Why this exists: it shows the rail at once, and keeps it usable while
+// `GET /api/chats` is unavailable. Message content is always server-truth; this
+// file only remembers what to ask for. It holds chat titles, so signing out clears
+// it (utils/localData.js): the server can list every chat again, also on a
+// Cosmos DB that refuses to sort them.
 //
 // Pins have no server home at all: `UpdateChatRequest` accepts only
 // { message, title } (Agent-Integration/models/chat.py), so a pin flag cannot be

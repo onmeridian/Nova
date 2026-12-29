@@ -1,6 +1,7 @@
 import json
 import os
 import logging
+import time
 from typing import Any, Dict, Iterable, Optional, Type
 
 import numpy as np
@@ -40,6 +41,9 @@ def _easyocr_page(img: np.ndarray) -> str:
 _OCR_ENGINES = [("tesseract", _tesseract_page), ("easyocr", _easyocr_page)]
 
 
+OCR_SECONDS = 180   # stop reading a scan after this long and use the pages read so far
+
+
 def _ocr_fallback(
     file_path: Optional[str] = None,
     page_numbers: Optional[Iterable[int]] = None,
@@ -62,15 +66,19 @@ def _ocr_fallback(
         return {"ocr_used": False, "ocr_error": f"Rasterization failed: {e}"}
 
     with doc:
-        if page_numbers:
-            targets = sorted({n for n in page_numbers if 1 <= n <= doc.page_count})
+        asked = None if page_numbers is None else set(page_numbers)
+        if asked:
+            targets = sorted(n for n in asked if 1 <= n <= doc.page_count)
         else:
             targets = list(range(1, doc.page_count + 1))
 
         for engine_name, ocr_page in _OCR_ENGINES:
             try:
                 pages = []
+                deadline = time.monotonic() + OCR_SECONDS
                 for n in targets:
+                    if time.monotonic() > deadline:
+                        break
                     img = _rasterize(doc[n - 1])   # one page in memory at a time
                     pages.append({"page": n, "text": (ocr_page(img) or "").strip()})
             except Exception as e:
@@ -83,6 +91,7 @@ def _ocr_fallback(
                     "ocr_engine": engine_name,
                     "ocr_text": "\n".join(p["text"] for p in pages if p["text"]),
                     "ocr_pages": pages,
+                    "page_count": doc.page_count,
                 }
 
     return {"ocr_used": False, "ocr_error": "OCR failed on both engines"}

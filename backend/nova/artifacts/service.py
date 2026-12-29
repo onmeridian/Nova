@@ -23,6 +23,7 @@ from nova.artifacts.schemas import (
 from nova.observability.logger import get_logger
 from nova.storage.indexes import ensure_index
 from nova.storage.mongo import get_db
+from nova.storage.sorting import newest_first
 
 logger = get_logger(__name__)
 
@@ -346,8 +347,7 @@ async def list_artifacts_for_user(
     if artifact_type:
         query = {"$and": [query, {"artifact_type": artifact_type}]}
 
-    cursor = _artifacts_collection().find(query).sort("updated_at", -1)
-    docs = await cursor.to_list(length=200)
+    docs = await newest_first(lambda: _artifacts_collection().find(query), "updated_at", 200)
     return [
         serialize_artifact(doc, viewer_user_id=uid, viewer_email=email, base_url=base_url)
         for doc in docs
@@ -593,8 +593,7 @@ async def list_artifact_versions(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Artifact not found",
         )
-    cursor = _versions_collection().find({"artifact_id": artifact_id}).sort("version", -1)
-    docs = await cursor.to_list(length=500)
+    docs = await newest_first(lambda: _versions_collection().find({"artifact_id": artifact_id}), "version", 500)
     can_manage = is_artifact_manager(doc, user_id)
     return [serialize_version(v, viewer_user_id=user_id, can_manage=can_manage) for v in docs]
 

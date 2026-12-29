@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from datetime import datetime, timezone
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 from bson import ObjectId
@@ -69,7 +70,7 @@ class _FakeCollection:
                 return dict(doc)
         return None
 
-    def find(self, query: dict):
+    def find(self, query: dict, projection=None):
         return _FakeCursor([d for d in self.docs if _matches(d, query)])
 
     async def find_one_and_update(self, query: dict, update: dict, return_document=None):
@@ -109,6 +110,7 @@ def _setup_fake_db(monkeypatch):
         "artifacts": _FakeCollection(),
         "artifact_versions": _FakeCollection(),
         "chats": _FakeCollection(),
+        "chat_messages": _FakeCollection(),
     }
 
     class _FakeDB:
@@ -421,6 +423,7 @@ def test_artifact_remains_available_after_source_chat_is_deleted(monkeypatch):
     )
 
     # Delete the source chat
+    monkeypatch.setattr(chat_routes, "delete_chat_data", AsyncMock())
     deleted = _run(chat_routes.delete_chat(str(chat_oid), user_with_oid))
     assert deleted["status"] == "deleted"
     assert _run(db["chats"].find_one({"_id": chat_oid})) is None

@@ -10,7 +10,7 @@ and decrypted when retrieved.
 
 import base64
 
-from cryptography.fernet import Fernet, InvalidToken
+from cryptography.fernet import Fernet, InvalidToken, MultiFernet
 from nova.settings import settings
 from nova.storage.mongo import get_users_collection
 from nova.observability.logger import get_logger
@@ -34,7 +34,7 @@ def _validate_key_name(key_name: str) -> str:
     return normalized
 
 
-def _get_fernet() -> Fernet:
+def _get_fernet() -> MultiFernet:
     """Get or create the Fernet encryptor (singleton)."""
     global _fernet
     if _fernet is None:
@@ -44,8 +44,11 @@ def _get_fernet() -> Fernet:
             raise ValueError("CREDENTIAL_ENCRYPTION_KEY is not configured")
         # Accept standard Fernet keys and equivalent URL-safe Base64 values
         # whose trailing padding was stripped by a secret manager.
-        padded_key = key + ("=" * (-len(key) % 4))
-        _fernet = Fernet(padded_key.encode())
+        # The first key encrypts; previous keys only read what they encrypted before.
+        _fernet = MultiFernet([
+            Fernet((item + "=" * (-len(item) % 4)).encode())
+            for item in (key, *settings.CREDENTIAL_ENCRYPTION_PREVIOUS_KEYS)
+        ])
     return _fernet
 
 

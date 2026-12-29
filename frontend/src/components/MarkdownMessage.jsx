@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { AlertTriangle, Download } from 'lucide-react';
+import { AlertTriangle, Download, ImageOff } from 'lucide-react';
 import { useTheme } from '../theme';
+import { imageSite, loadsWithoutAsking } from '../utils/images';
 
 // Shared markdown renderer for agent chat and Nova chats. Replies are shown in
 // full: nothing is clamped or truncated, tables scroll sideways inside the card
@@ -10,14 +11,47 @@ import { useTheme } from '../theme';
 // the same way regardless of which model wrote it.
 
 // Pictographs, dingbats, flags, variation selectors and joiners.
+// Ticks and crosses stay: in a checklist or table they are the answer.
 const EMOJI_RE =
-  /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{2300}-\u{23FF}\u{1F1E6}-\u{1F1FF}\u{FE0E}\u{FE0F}\u{200D}\u{20E3}]/gu;
+  /(?![\u2705\u2713\u2714\u2717\u2718\u274C])[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{2300}-\u{23FF}\u{1F1E6}-\u{1F1FF}\u{FE0E}\u{FE0F}\u{200D}\u{20E3}]/gu;
 
 export function stripEmoji(text) {
   if (!text) return '';
   return String(text)
     .replace(EMOJI_RE, '')
     .replace(/[ \t]+$/gm, '');
+}
+
+function AnswerImage({ src, alt, ...props }) {
+  const [allowed, setAllowed] = useState(() => loadsWithoutAsking(src));
+  if (!src) return null;
+  if (!allowed) {
+    return (
+      <button
+        type="button"
+        onClick={() => setAllowed(true)}
+        className="my-2.5 inline-flex max-w-full items-center gap-2 rounded-xl border border-border bg-surface-subtle px-3.5 py-2.5 text-left text-xs text-text-secondary hover:bg-surface-muted cursor-pointer"
+      >
+        <ImageOff size={14} aria-hidden="true" className="shrink-0" />
+        <span className="min-w-0 break-words">Picture from {imageSite(src)} not loaded{alt ? ` (${alt})` : ''}. Click to load it.</span>
+      </button>
+    );
+  }
+  return (
+    <span className="group relative my-2.5 inline-block max-w-full overflow-hidden rounded-xl border border-border bg-surface-subtle">
+      <img src={src} alt={alt || ''} className="block max-w-full h-auto" {...props} />
+      <button
+          type="button"
+          onClick={() => downloadImageSrc(src, alt)}
+          title="Download image"
+          aria-label="Download image"
+          className="absolute right-2.5 top-2.5 inline-flex items-center gap-1 rounded-lg border border-border bg-surface/90 px-2.5 py-1.5 text-[11px] font-semibold text-text-secondary shadow-xs backdrop-blur-xs hover:bg-surface-muted hover:text-text-primary transition-colors cursor-pointer"
+        >
+          <Download size={12} />
+          <span>Download</span>
+      </button>
+    </span>
+  );
 }
 
 let mermaidQueue = Promise.resolve();
@@ -207,23 +241,7 @@ const components = {
   blockquote: ({ node, ...props }) => <blockquote className="msg-quote" {...props} />,
   hr: () => <hr className="my-4 border-border" />,
   a: ({ node, ...props }) => <a className="text-primary font-semibold hover:underline" target="_blank" rel="noopener noreferrer" {...props} />,
-  img: ({ node, src, alt, ...props }) => (
-    <span className="group relative my-2.5 inline-block max-w-full overflow-hidden rounded-xl border border-border bg-surface-subtle">
-      <img src={src} alt={alt || ''} className="block max-w-full h-auto" {...props} />
-      {src && (
-        <button
-          type="button"
-          onClick={() => downloadImageSrc(src, alt)}
-          title="Download image"
-          aria-label="Download image"
-          className="absolute right-2.5 top-2.5 inline-flex items-center gap-1 rounded-lg border border-border bg-surface/90 px-2.5 py-1.5 text-[11px] font-semibold text-text-secondary shadow-xs backdrop-blur-xs hover:bg-surface-muted hover:text-text-primary transition-colors cursor-pointer"
-        >
-          <Download size={12} />
-          <span>Download</span>
-        </button>
-      )}
-    </span>
-  ),
+  img: ({ node, ...props }) => <AnswerImage {...props} />,
   pre: ({ node, children, ...props }) => {
     const child = React.Children.toArray(children)[0];
     const cls = child?.props?.className || '';

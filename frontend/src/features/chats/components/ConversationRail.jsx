@@ -73,7 +73,7 @@ export default function ConversationRail({
     );
 
   return (
-    <aside className={`vt-sidebar w-60 shrink-0 h-full flex-col bg-surface border-r border-border ${className || 'flex'}`}>
+    <aside className={`w-60 shrink-0 h-full flex-col bg-surface border-r border-border ${className || 'flex'}`}>
       {/* Same place and size as the app sidebar, so the logo stays put */}
       <div className="flex h-14 shrink-0 items-center justify-between pl-4 pr-2">
         {/* on a desktop the main sidebar beside this list already has the logo */}

@@ -2,6 +2,7 @@
 routers/translator.py
 Translation endpoint.
 """
+import asyncio
 from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel
 
@@ -34,7 +35,7 @@ async def translate_endpoint(request: TranslatorTranslateRequest, current_user: 
             "AZURE_TRANSLATOR_KEY", "AZURE_TRANSLATOR_REGION", "AZURE_TRANSLATOR_ENDPOINT"
         ])
 
-        result = translate_text(request.text, request.to_lang, credentials=creds)
+        result = await asyncio.to_thread(translate_text, request.text, request.to_lang, credentials=creds)
         return {"result": result, "status": "success"}
     except Exception as e:
         logger.error(f"Translation failed: {str(e)}", exc_info=True)

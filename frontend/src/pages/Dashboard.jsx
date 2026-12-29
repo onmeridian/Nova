@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowRight, ArrowUpRight, Blocks, Bot, FileText, MessageSquare, MessagesSquare, Plus, Users, Wrench } from 'lucide-react';
 import AgentMark from '../components/AgentMark';
@@ -12,6 +12,7 @@ import Pagination from '../components/Pagination';
 import StarMap from '../components/StarMap';
 import StatCard from '../components/StatCard';
 import { useAgent } from '../context/AgentContext';
+import { activityRows, apiGetDashboardSummary } from '../services/dashboard.api';
 import { areaLabel } from '../utils/areaLabel';
 
 const AGENTS_PER_PAGE = 6;
@@ -23,10 +24,67 @@ const quickActions = [
   { path: '/artifacts', label: 'Browse artifacts', hint: 'Published documents and reports', icon: FileText },
 ];
 
+/** Live numbers and the runs that need attention, from the dashboard API. */
+function Activity({ summary, failed }) {
+  if (!summary && !failed) return <div className="skeleton-shimmer mt-10 h-28 rounded-2xl" role="status" aria-label="Loading activity" />;
+  const counts = summary?.run_counts || {};
+  const rows = activityRows(summary);
+  const numbers = [
+    { label: 'Needs your approval', value: summary?.pending_approvals?.total || 0 },
+    { label: 'Running now', value: counts.in_progress || 0 },
+    { label: 'Failed this week', value: counts.failed_this_week || 0 },
+    { label: 'Tokens this week', value: summary?.tokens_this_week?.total || 0 },
+  ];
+  return (
+    <section aria-labelledby="overview-activity" className="mt-10">
+      <h2 id="overview-activity" className="mb-4 text-lg">Activity</h2>
+      <div className="panel p-5">
+        {!summary ? (
+          <p className="text-sm text-text-secondary">Your activity could not be loaded. It is tried again every minute.</p>
+        ) : (
+          <>
+            <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+              {numbers.map(({ label, value }) => (
+                <div key={label}>
+                  <dt className="text-[13px] text-text-secondary">{label}</dt>
+                  <dd className="mt-1 text-2xl font-medium tabular-nums">{Number(value).toLocaleString()}</dd>
+                </div>
+              ))}
+            </dl>
+            {rows.length > 0 && (
+              <ul className="mt-5 divide-y divide-border border-t border-border">
+                {rows.map((run) => (
+                  <li key={run.run_id}>
+                    <Link to={`/chat/${run.agent_id}`} className="flex items-center justify-between gap-3 py-3 text-sm hover:text-accent">
+                      <span className="min-w-0 truncate font-medium">{run.agent_name || 'Agent'}</span>
+                      <span className={`shrink-0 text-[13px] ${run.key === 'failed_runs' || run.key === 'hung_runs' ? 'text-red-600' : 'text-text-muted'}`}>{run.status}</span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
+        )}
+      </div>
+    </section>
+  );
+}
+
 export default function Dashboard() {
   const navigate = useNavigate();
-  const { agents = [], loading } = useAgent();
+  const { agents = [], loading, loadError, fetchAgents } = useAgent();
   const [currentPage, setCurrentPage] = useState(1);
+  const [activity, setActivity] = useState({ summary: null, failed: false });
+
+  useEffect(() => {
+    let current = true;
+    const load = () => apiGetDashboardSummary()
+      .then((summary) => current && setActivity({ summary, failed: false }))
+      .catch(() => current && setActivity((prev) => ({ ...prev, failed: true })));
+    load();
+    const timer = setInterval(() => { if (!document.hidden) load(); }, 60000);
+    return () => { current = false; clearInterval(timer); };
+  }, []);
 
   const totalPages = Math.max(1, Math.ceil(agents.length / AGENTS_PER_PAGE));
   const safePage = Math.min(currentPage, totalPages);
@@ -58,6 +116,8 @@ export default function Dashboard() {
         </div>
       </div>
 
+      <Activity {...activity} />
+
       <section aria-labelledby="overview-agents" className="mt-10">
         <div className="mb-4 flex items-center justify-between">
           <h2 id="overview-agents" className="text-lg">Agents</h2>
@@ -70,6 +130,13 @@ export default function Dashboard() {
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" role="status" aria-label="Loading agents">
             {[1, 2, 3].map((card) => <div key={card} className="skeleton-shimmer h-40 rounded-2xl" />)}
           </div>
+        ) : visibleAgents.length === 0 && loadError ? (
+          <EmptyState
+            className="panel"
+            title="Your agents could not be loaded"
+            description={loadError}
+            action={<Button onClick={fetchAgents}>Try again</Button>}
+          />
         ) : visibleAgents.length === 0 ? (
           <EmptyState
             className="panel"

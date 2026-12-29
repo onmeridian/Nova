@@ -1,11 +1,13 @@
 import json
-import logging
 from datetime import datetime, timezone, timedelta
 from typing import Any, Dict
 import hashlib
 
+from nova.observability.logger import get_logger
 
-audit_logger = logging.getLogger("safety_audit")
+
+# get_logger gives it an output; a bare logger drops everything below WARNING.
+audit_logger = get_logger("safety_audit")
 IST = timezone(timedelta(hours=5, minutes=30))
 
 

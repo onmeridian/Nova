@@ -25,6 +25,7 @@ from fastapi import HTTPException, Response, UploadFile
 from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError, PyMongoError, WriteError
 
+from nova.storage import chat_messages
 from nova.storage.mongo import get_db
 from nova.settings import settings
 from nova.storage.usage_counter import increment_hit_count
@@ -333,7 +334,7 @@ async def _validate_active_tool_refs(
                 "description": capability.get("description", ""),
                 "category": spec.category,
                 "risk_level": spec.risk_level.value,
-                "platform_approval_required": spec.requires_approval or spec.risk_level.value in {"write", "destructive"},
+                "platform_approval_required": spec.needs_approval,
                 "maximum_timeout_seconds": spec.timeout_seconds,
                 "maximum_attempts": spec.max_attempts,
                 "supports_files": spec.supports_files,
@@ -419,6 +420,17 @@ async def preview_custom_agent(
     else:
         cleaned["tool_selection_warnings"] = []
     return cleaned
+
+
+async def remove_knowledge_file(file_id: str, user_id: str) -> None:
+    """Take a deleted file out of every agent of its owner."""
+    await _collection().update_many(
+        {
+            "user_id": user_id,
+            "$or": [{"knowledge_files.file_id": file_id}, {"attached_file_ids": file_id}],
+        },
+        {"$pull": {"knowledge_files": {"file_id": file_id}, "attached_file_ids": file_id}},
+    )
 
 
 async def _resolve_knowledge_files(file_ids: Any, user_id: str) -> list[dict[str, str]]:
@@ -615,7 +627,8 @@ def serialize_agent(
         "id": str(agent["_id"]),
         "agent_id": agent["agent_id"],
         "name": agent["name"],
-        "description": agent.get("description", ""),
+        # What the owner typed when creating the agent stands in for a missing description.
+        "description": agent.get("description") or (str(agent.get("user_intent") or "")[:1000] if is_owner else ""),
         "agent_kind": agent["agent_kind"],
         "status": agent.get("status", "active"),
         "visibility": agent.get("visibility", "private"),
@@ -1035,7 +1048,19 @@ async def connect_custom_agent_to_teams(agent_id: str, user_id: str) -> dict:
 
     return serialize_agent(doc, user_id, include_config=True)
 
+
+async def _switch_off_public_link(agent_id: str, user_id: str) -> None:
+    from nova.agent_hub.publishing.publication_service import revoke_publication
+
+    try:
+        await revoke_publication(agent_id, user_id)
+    except HTTPException as exc:
+        if exc.status_code != 404:  # 404: never published, or already revoked
+            raise
+
+
 async def delete_custom_agent(agent_id: str, user_id: str) -> None:
+    from nova.agents.cleanup import delete_agent_data
     from nova.storage.runtime_store import AgentRuntimeStore
 
     oid = _safe_object_id(agent_id, "agent id")
@@ -1044,7 +1069,11 @@ async def delete_custom_agent(agent_id: str, user_id: str) -> None:
     )
     if not agent:
         raise HTTPException(status_code=404, detail="Agent not found")
+    # Before the delete, so a failure here leaves the agent in place to retry
+    # instead of leaving a public link with no agent behind it.
+    await _switch_off_public_link(_runtime_agent_id(agent), user_id)
     await AgentRuntimeStore.clear_agent_history(_runtime_agent_id(agent), user_id)
+    await delete_agent_data(agent, _runtime_agent_id(agent), user_id)
     result = await _collection().delete_one(
         {"_id": oid, "agent_kind": "custom", "user_id": user_id,
          "name_claim": agent.get("name_claim")}
@@ -1164,10 +1193,12 @@ async def update_custom_agent_config(
         "validator_config",
         "executor_policy",
     }
+    config = dict(config)
+    knowledge_file_ids = config.pop("knowledge_file_ids", None)
     unknown = sorted(set(config) - allowed)
     if unknown:
         raise HTTPException(status_code=400, detail=f"Unsupported config fields: {', '.join(unknown)}")
-    if not config:
+    if not config and knowledge_file_ids is None:
         raise HTTPException(status_code=400, detail="No config fields provided")
 
     candidate = {**agent, **config}
@@ -1183,6 +1214,9 @@ async def update_custom_agent_config(
         else set(updates.get("tools") or agent.get("tools") or [])
         & {"extract_data_from_file", "summarize_content", "speech_to_text"}
     )
+    if knowledge_file_ids is not None:
+        updates["knowledge_files"] = await _resolve_knowledge_files(knowledge_file_ids, user_id)
+        updates["attached_file_ids"] = []  # the older list would come back once the new one is empty
     updates["updated_at"] = _utcnow()
     await _save_agent_update(agent, {"$set": updates})
     return await get_custom_agent_config(str(agent["_id"]), user_id)
@@ -1377,34 +1411,18 @@ async def export_custom_agent_blueprint(agent_id: str, user_id: str) -> tuple[di
 
 
 def _build_portable_agent_zip(blueprint: dict, filename_stem: str) -> str:
-    backend_root = str(BACKEND_ROOT)
+    """The agent's own definition. Nova's source code is not part of it."""
+    import json
+
     descriptor, zip_path = tempfile.mkstemp(prefix=f"{filename_stem}_", suffix=".zip")
     os.close(descriptor)
-    skip_dirs = {"__pycache__", ".chroma", ".git", "uploads", "outputs", "static"}
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as archive:
-        import json
-
         archive.writestr("agent.json", json.dumps(blueprint, indent=2, default=str))
-        for source_name in ("runner_stub.py", "requirements.txt", ".env.example"):
-            source_path = os.path.join(backend_root, source_name)
-            if os.path.isfile(source_path):
-                archive.write(source_path, source_name)
-        package_root = os.path.join(backend_root, "nova")
-        for root, directories, files in os.walk(package_root):
-            directories[:] = [name for name in directories if name not in skip_dirs]
-            for filename in files:
-                if filename.endswith((".pyc", ".pyo")):
-                    continue
-                source_path = os.path.join(root, filename)
-                relative = os.path.relpath(source_path, backend_root).replace("\\", "/")
-                archive.write(source_path, relative)
         archive.writestr(
             "README.txt",
-            "Meridian portable custom agent\n\n"
-            "1. Install Python and run: pip install -r requirements.txt\n"
-            "2. Copy .env.example to .env and configure required services.\n"
-            "3. Run: python runner_stub.py\n"
-            "4. Keep agent.json, runner_stub.py, and nova/ together.\n",
+            "Meridian Nova custom agent\n\n"
+            "agent.json holds this agent's instructions, roles and tool names.\n"
+            "It does not include Nova itself, knowledge files, connections or keys.\n",
         )
     return zip_path
 
@@ -1549,11 +1567,7 @@ async def _append_chat(
     fields = {"updated_at": now}
     if current_model() is not None:
         fields["model_id"] = current_model().id
-    result = await get_db()["chats"].update_one(
-        {"_id": oid, "user_id": user_id},
-        {"$push": {"messages": {"$each": messages}}, "$set": fields},
-    )
-    if result.matched_count == 0:
+    if not await chat_messages.append(get_db(), oid, user_id, messages, fields):
         raise HTTPException(status_code=404, detail="Chat not found")
 
 

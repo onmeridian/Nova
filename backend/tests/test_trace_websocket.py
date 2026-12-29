@@ -1,6 +1,7 @@
 """Exercise real WebSocket handshakes, JWT authentication and event delivery."""
 
 import asyncio
+import time
 import unittest
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
@@ -12,7 +13,9 @@ from starlette.websockets import WebSocketDisconnect
 
 from nova.settings import settings
 from nova.orchestration.trace import TraceManager
+from nova.auth import ws_tickets
 from nova.auth.dependencies import get_current_user
+from nova.auth.ws_tickets import create_ticket
 from nova.api.routes.trace import router
 
 
@@ -62,55 +65,73 @@ class TraceWebSocketTests(unittest.TestCase):
             "exp": datetime.now(timezone.utc) + timedelta(minutes=-1 if expired else 5),
         }, settings.JWT_SECRET, algorithm=settings.JWT_ALGORITHM)
 
+    def ticket(self, user=ALICE):
+        return self.client.portal.call(create_ticket, self.token(user))
+
     def emit(self, event, user=ALICE):
         response = self.client.post("/emit", json=event, headers={"Authorization": f"Bearer {self.token(user)}"})
         self.assertEqual(response.status_code, 200)
 
     def test_authenticated_browser_receives_worker_thread_events_and_cleans_up(self):
         with self.client.websocket_connect(
-            f"/api/ws/trace/trace_test?token={self.token()}", headers={"Origin": "https://arena.example"}
+            f"/api/ws/trace/trace_test?ticket={self.ticket()}", headers={"Origin": "https://arena.example"}
         ) as ws:
             self.emit({"node": "planner", "status": "started"})
             self.assertEqual(ws.receive_json(), {"node": "planner", "status": "started"})
         self.assertEqual(TraceManager._listeners, {})
 
-    def test_header_auth_and_access_token_query_are_supported(self):
-        for url, headers in [
-            ("/api/ws/trace/trace_test", {"Authorization": f"Bearer {self.token()}"}),
-            (f"/api/ws/trace/trace_test?access_token={self.token()}", {}),
-        ]:
-            with self.client.websocket_connect(url, headers=headers) as ws:
-                self.emit({"status": "done"})
-                self.assertEqual(ws.receive_json(), {"status": "done"})
+    def refused(self, url):
+        with self.assertRaises(WebSocketDisconnect):
+            with self.client.websocket_connect(url):
+                self.fail("Unauthenticated connection accepted")
+
+    def test_header_auth_is_supported(self):
+        with self.client.websocket_connect(
+            "/api/ws/trace/trace_test", headers={"Authorization": f"Bearer {self.token()}"}
+        ) as ws:
+            self.emit({"status": "done"})
+            self.assertEqual(ws.receive_json(), {"status": "done"})
+
+    def test_access_tokens_in_the_address_are_refused(self):
+        for name in ("token", "access_token", "ticket"):
+            self.refused(f"/api/ws/trace/trace_test?{name}={self.token()}")
+
+    def test_a_ticket_works_once_and_not_for_long(self):
+        url = f"/api/ws/trace/trace_test?ticket={self.ticket()}"
+        with self.client.websocket_connect(url):
+            pass
+        self.refused(url)
+        late = self.ticket()
+        with patch.object(ws_tickets, "_now", lambda: time.monotonic() + ws_tickets.TICKET_TTL_SECONDS + 1):
+            self.refused(f"/api/ws/trace/trace_test?ticket={late}")
 
     def test_missing_invalid_expired_refresh_and_unknown_users_are_rejected(self):
         for token in ["", "invalid", self.token(expired=True), self.token(kind="refresh"),
                       self.token(user="000000000000000000000000"), self.token(user="bad-id")]:
             with self.subTest(token_case=token[:8]):
-                with self.assertRaises(WebSocketDisconnect):
-                    with self.client.websocket_connect(f"/api/ws/trace/trace_test?token={token}"):
-                        self.fail("Unauthenticated connection accepted")
+                ticket = self.client.portal.call(create_ticket, token)
+                self.refused(f"/api/ws/trace/trace_test?ticket={ticket}")
         self.assertEqual(TraceManager._listeners, {})
 
     def test_other_origin_is_rejected(self):
         with self.assertRaises(WebSocketDisconnect):
             with self.client.websocket_connect(
-                f"/api/ws/trace/trace_test?token={self.token()}", headers={"Origin": "https://other.example"}
+                f"/api/ws/trace/trace_test?ticket={self.ticket()}", headers={"Origin": "https://other.example"}
             ):
                 self.fail("Untrusted origin accepted")
 
     def test_same_trace_id_is_isolated_by_user(self):
-        with self.client.websocket_connect(f"/api/ws/trace/trace_test?token={self.token()}") as alice:
-            with self.client.websocket_connect(f"/api/ws/trace/trace_test?token={self.token(BOB)}") as bob:
+        with self.client.websocket_connect(f"/api/ws/trace/trace_test?ticket={self.ticket()}") as alice:
+            with self.client.websocket_connect(f"/api/ws/trace/trace_test?ticket={self.ticket(BOB)}") as bob:
                 self.emit({"owner": "alice"})
                 self.emit({"owner": "bob"}, BOB)
                 self.assertEqual(alice.receive_json(), {"owner": "alice"})
                 self.assertEqual(bob.receive_json(), {"owner": "bob"})
 
     def test_closing_one_subscriber_preserves_the_other(self):
-        url = f"/api/ws/trace/trace_test?token={self.token()}"
-        with self.client.websocket_connect(url) as first:
-            with self.client.websocket_connect(url) as second:
+        url = "/api/ws/trace/trace_test?ticket="
+        with self.client.websocket_connect(url + self.ticket()) as first:
+            with self.client.websocket_connect(url + self.ticket()) as second:
                 self.emit({"status": "started"})
                 self.assertEqual(first.receive_json(), {"status": "started"})
                 self.assertEqual(second.receive_json(), {"status": "started"})

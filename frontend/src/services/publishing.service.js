@@ -450,6 +450,7 @@ export function generateEmbedSnippets({ publishToken, settings = {}, baseUrl = '
   const token = publishToken || '[YOUR_PUBLICATION_TOKEN]';
   const normalized = normalizePublishSettings(settings);
   const isDraft = token.startsWith('draft_');
+  const inScript = (value) => JSON.stringify(value).replace(/</g, '\\u003c');
 
   // Standalone hosted URL with styling parameters
   const queryParams = new URLSearchParams({
@@ -472,6 +473,7 @@ export function generateEmbedSnippets({ publishToken, settings = {}, baseUrl = '
 
   const escapedTitle = String(normalized.agentTitle || '')
     .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
     .replace(/"/g, '&quot;');
   const escapedGreeting = String(normalized.greetingMessage || '')
     .replace(/&/g, '&amp;')
@@ -511,7 +513,7 @@ export function generateEmbedSnippets({ publishToken, settings = {}, baseUrl = '
   height="640"
   style="border: 1px solid #E2E8F0; border-radius: 16px; max-width: 440px; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.07);"
   allow="clipboard-write"
-  title="${normalized.agentTitle || 'Meridian Nova Agent'}">
+  title="${escapedTitle || 'Meridian Nova Agent'}">
 </iframe>`
     : `<!-- Meridian Nova Embedded Chat Panel -->
 <iframe
@@ -520,8 +522,20 @@ export function generateEmbedSnippets({ publishToken, settings = {}, baseUrl = '
   height="640"
   style="border: 1px solid #E2E8F0; border-radius: 16px; max-width: 440px; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.07);"
   allow="clipboard-write"
-  title="${normalized.agentTitle || 'Meridian Nova Agent'}">
-</iframe>`;
+  title="${escapedTitle || 'Meridian Nova Agent'}">
+</iframe>
+<!-- Hands the publication token to the chat above, so it is never in a web address -->
+<script>
+(function () {
+  var frame = document.currentScript.previousElementSibling;
+  var nova = ${inScript(new URL(host).origin)};
+  window.addEventListener('message', function (event) {
+    if (event.source !== frame.contentWindow || event.origin !== nova) return;
+    if (!event.data || event.data.type !== 'NOVA_EMBED_READY') return;
+    frame.contentWindow.postMessage({ type: 'SET_TOKEN', token: ${inScript(token)} }, nova);
+  });
+})();
+</script>`;
 
   return {
     standaloneUrl,

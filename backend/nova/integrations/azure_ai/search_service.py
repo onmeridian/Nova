@@ -1,3 +1,4 @@
+import asyncio
 import uuid
 import io
 from datetime import datetime, timezone
@@ -105,7 +106,8 @@ async def ensure_index_exists(credentials: dict | None = None, user_id: str = No
     index_client = SearchIndexClient(endpoint=endpoint, credential=AzureKeyCredential(key))
 
     try:
-        index_client.create_or_update_index(
+        await asyncio.to_thread(
+            index_client.create_or_update_index,
             _build_index_schema(index_name),
             allow_index_downtime=True,
         )
@@ -135,7 +137,7 @@ async def upload_and_index_document(
     await ensure_index_exists(credentials, user_id)
 
     # 2. Extract text
-    content = extract_text(file_data, filename)
+    content = await asyncio.to_thread(extract_text, file_data, filename)
     if not content.strip():
         raise ValueError("The uploaded file appears to be empty or could not be parsed.")
 
@@ -157,7 +159,7 @@ async def upload_and_index_document(
     search_client = SearchClient(
         endpoint=endpoint, index_name=index_name, credential=AzureKeyCredential(key)
     )
-    result = search_client.upload_documents(documents=[doc])
+    result = await asyncio.to_thread(search_client.upload_documents, documents=[doc])
     logger.info(f"Indexed document '{filename}' into '{index_name}' as id={doc_id}, result={result[0].succeeded}")
 
     if not result[0].succeeded:
@@ -177,6 +179,11 @@ async def upload_and_index_document(
 # List indexed documents
 # ---------------------------------------------------------------------------
 
+async def _found(search_client: SearchClient, **options) -> list[dict]:
+    """Search results; each page is fetched while they are read, so that also happens on a worker thread."""
+    return await asyncio.to_thread(lambda: list(search_client.search(**options)))
+
+
 async def list_indexed_documents(credentials: dict | None = None, user_id: str = None) -> list[dict]:
     """Return all documents in the search index (metadata only)."""
     endpoint, key, index_name = _get_creds(credentials, user_id)
@@ -185,7 +192,8 @@ async def list_indexed_documents(credentials: dict | None = None, user_id: str =
     )
 
     try:
-        results = search_client.search(
+        results = await _found(
+            search_client,
             search_text="*",
             select=["id", "title", "file_type", "file_size", "upload_date"],
             top=100,
@@ -215,7 +223,7 @@ async def delete_document(doc_id: str, credentials: dict | None = None, user_id:
     search_client = SearchClient(
         endpoint=endpoint, index_name=index_name, credential=AzureKeyCredential(key)
     )
-    search_client.delete_documents(documents=[{"id": doc_id}])
+    await asyncio.to_thread(search_client.delete_documents, documents=[{"id": doc_id}])
     logger.info(f"Deleted document id={doc_id} from index '{index_name}'")
 
 
@@ -235,7 +243,7 @@ async def search_documents(
     # Check if index exists first to avoid 404s on fresh users
     try:
         index_client = SearchIndexClient(endpoint=endpoint, credential=AzureKeyCredential(key))
-        index_client.get_index(index_name)
+        await asyncio.to_thread(index_client.get_index, index_name)
     except Exception:
         logger.info(f"Index '{index_name}' not found during search. Returning empty result.")
         return []
@@ -245,7 +253,8 @@ async def search_documents(
     )
 
     try:
-        results = search_client.search(
+        results = await _found(
+            search_client,
             search_text=query,
             top=top,
             include_total_count=True,

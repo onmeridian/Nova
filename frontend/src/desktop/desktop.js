@@ -59,7 +59,9 @@ export function watchDriverExits() {
 export const downloadUrl = (env = import.meta.env) =>
   env?.VITE_DESKTOP_DOWNLOAD_URL || '';
 
-export const returnPath = (from) => (typeof from === 'string' && from.startsWith('/desktop-auth') ? from : null);
+/** The page to open after sign-in: one of ours, never another site or the sign-in page itself. */
+export const returnPath = (from) =>
+  (typeof from === 'string' && /^\/(?![/\\])/.test(from) && !/^\/(login|signup)?([/?#]|$)/.test(from) ? from : null);
 
 export const appLink = (code, state) => `novacode://auth?${new URLSearchParams({ code, state })}`;
 

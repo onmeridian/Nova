@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
-import { getAccessToken, clearTokens } from '../services/api';
+import { getAccessToken, getRefreshToken, clearTokens, revokeSession } from '../services/http';
+import { clearPersonalData } from '../utils/localData';
 
 const AuthContext = createContext();
 
@@ -13,7 +14,11 @@ export function AuthProvider({ children }) {
     return null;
   });
 
+  // Signed out on purpose: the next sign-in must not reopen this person's page.
+  const [signedOut, setSignedOut] = useState(false);
+
   const login = (userData) => {
+    setSignedOut(false);
     setUser(userData);
     localStorage.setItem('meridian_user', JSON.stringify(userData));
   };
@@ -30,9 +35,14 @@ export function AuthProvider({ children }) {
   };
 
   const logout = () => {
+    const access = getAccessToken();
+    const refresh = getRefreshToken();
+    setSignedOut(true);
     setUser(null);
     localStorage.removeItem('meridian_user');
     clearTokens();
+    clearPersonalData();
+    revokeSession(access, refresh);
   };
 
   useEffect(() => {
@@ -44,7 +54,7 @@ export function AuthProvider({ children }) {
   }, []);
 
   return (
-    <AuthContext.Provider value={{ user, login, logout, updateUser, isAuthenticated: !!user }}>
+    <AuthContext.Provider value={{ user, login, logout, updateUser, signedOut, isAuthenticated: !!user }}>
       {children}
     </AuthContext.Provider>
   );

@@ -11,6 +11,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
+from nova.auth.ws_tickets import create_ticket
 from nova.settings import settings
 from nova.code.protocol import MAX_FRAME_BYTES
 from nova.code.runtime import SessionRuntime
@@ -88,8 +89,11 @@ class CodeRouteTests(unittest.TestCase):
         self.assertEqual(res.status_code, 201, res.text)
         return res.json()["session_id"]
 
+    def ticket(self, user=ALICE):
+        return self.client.portal.call(create_ticket, self.token(user))
+
     def connect(self, sid, role="ui", user=ALICE):
-        return self.client.websocket_connect(f"/api/code/ws/{sid}?role={role}&token={self.token(user)}", headers=ORIGIN)
+        return self.client.websocket_connect(f"/api/code/ws/{sid}?role={role}&ticket={self.ticket(user)}", headers=ORIGIN)
 
     @staticmethod
     def frame(sid, kind, **payload):
@@ -180,14 +184,14 @@ class CodeRouteTests(unittest.TestCase):
         self.restart_backend()
         self.assertEqual(self.client.get(f"/api/code/sessions/{sid}", headers=self.auth(BOB)).status_code, 404)
         self.assertIsNone(self.hub.get(sid, ALICE))
-        self.expect_refused(f"/api/code/ws/{sid}?role=ui&token={self.token(BOB)}")
+        self.expect_refused(f"/api/code/ws/{sid}?role=ui&ticket={self.ticket(BOB)}")
 
     def test_disabled_returns_404_and_closes(self):
         with patch.object(settings, "NOVA_CODE_ENABLED", False):
             res = self.client.post("/api/code/sessions", json={"workspace": "x"}, headers=self.auth())
             self.assertEqual(res.status_code, 404)
             self.assertEqual(self.client.get("/api/code/sessions/cs_x", headers=self.auth()).status_code, 404)
-            self.expect_refused(f"/api/code/ws/cs_x?role=ui&token={self.token()}")
+            self.expect_refused(f"/api/code/ws/cs_x?role=ui&ticket={self.ticket()}")
 
     def test_create_and_get_session(self):
         res = self.client.post("/api/code/sessions", json={"workspace": "  billing  "}, headers=self.auth())
@@ -210,18 +214,18 @@ class CodeRouteTests(unittest.TestCase):
     def test_other_user_cannot_get_or_join_session(self):
         sid = self.create(ALICE)
         self.assertEqual(self.client.get(f"/api/code/sessions/{sid}", headers=self.auth(BOB)).status_code, 404)
-        self.expect_refused(f"/api/code/ws/{sid}?role=ui&token={self.token(BOB)}")
-        self.expect_refused(f"/api/code/ws/cs_unknown?role=ui&token={self.token(ALICE)}")
+        self.expect_refused(f"/api/code/ws/{sid}?role=ui&ticket={self.ticket(BOB)}")
+        self.expect_refused(f"/api/code/ws/cs_unknown?role=ui&ticket={self.ticket(ALICE)}")
 
     def test_socket_needs_token_and_allowed_origin(self):
         sid = self.create()
         self.expect_refused(f"/api/code/ws/{sid}?role=ui")
-        self.expect_refused(f"/api/code/ws/{sid}?role=ui&token={self.token()}", headers={"Origin": "https://evil.example"})
+        self.expect_refused(f"/api/code/ws/{sid}?role=ui&ticket={self.ticket()}", headers={"Origin": "https://evil.example"})
 
     def test_bad_role_closes(self):
         sid = self.create()
-        self.expect_refused(f"/api/code/ws/{sid}?role=admin&token={self.token()}")
-        self.expect_refused(f"/api/code/ws/{sid}?token={self.token()}")
+        self.expect_refused(f"/api/code/ws/{sid}?role=admin&ticket={self.ticket()}")
+        self.expect_refused(f"/api/code/ws/{sid}?ticket={self.ticket()}")
 
     def test_hello_welcome_and_ping_pong(self):
         sid = self.create()

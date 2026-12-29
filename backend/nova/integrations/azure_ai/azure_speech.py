@@ -13,6 +13,7 @@ from typing import List, Dict, Any, Optional
 
 import httpx
 
+from nova.integrations.azure_ai.errors import AnalysisFailed
 from nova.settings import settings
 
 logger = logging.getLogger(__name__)
@@ -55,7 +56,7 @@ class AzureSpeechService:
             return []
 
         if not self._is_configured():
-            return self._mock_transcription()
+            raise AnalysisFailed("The sound could not be transcribed, because Azure Speech is not set up.")
 
         url = (
             f"https://{self.speech_region}.stt.speech.microsoft.com"
@@ -75,9 +76,26 @@ class AzureSpeechService:
             logger.info(f"Transcription produced {len(segments)} segments")
             return segments
 
+        except AnalysisFailed:
+            raise
         except Exception as e:
             logger.error(f"Speech transcription failed: {e}")
-            return self._mock_transcription(error=str(e))
+            raise AnalysisFailed("The sound could not be transcribed. Please try again.") from e
+
+    @staticmethod
+    async def _post_with_retries(client: httpx.AsyncClient, url: str, headers: dict, content: bytes) -> httpx.Response:
+        """Busy or briefly unreachable is normal with many parts at once, so try three times."""
+        for wait in (1, 3, None):
+            try:
+                response = await client.post(url, headers=headers, content=content)
+                response.raise_for_status()
+                return response
+            except httpx.HTTPError as exc:
+                status = getattr(getattr(exc, "response", None), "status_code", None)
+                if wait is None or (status is not None and status != 429 and status < 500):
+                    raise
+                await asyncio.sleep(wait)
+        raise AssertionError("unreachable")
 
     async def _transcribe_chunks_parallel(
         self, audio_path: str, url: str, headers: dict
@@ -89,127 +107,96 @@ class AzureSpeechService:
         headers = dict(headers)
         headers["Content-Type"] = "audio/pcm; samplerate=16000; encoding=s16le; channels=1"
 
-        try:
-            with open(audio_path, "rb") as f:
-                # WAV header is 44 bytes. Skip it to get raw PCM.
-                f.read(44)
-                audio_data = f.read()
+        with open(audio_path, "rb") as f:
+            # WAV header is 44 bytes. Skip it to get raw PCM.
+            f.read(44)
+            audio_data = f.read()
 
-            # PCM 16-bit Mono 16kHz = 32000 bytes/sec
-            # 15 seconds = 480,000 bytes (smaller chunks = faster individual responses)
-            bytes_per_second = 32000
-            chunk_duration = 15
-            chunk_size = bytes_per_second * chunk_duration
+        # PCM 16-bit Mono 16kHz = 32000 bytes/sec
+        # 15 seconds = 480,000 bytes (smaller chunks = faster individual responses)
+        bytes_per_second = 32000
+        chunk_duration = 15
+        chunk_size = bytes_per_second * chunk_duration
             
-            total_bytes = len(audio_data)
-            num_chunks = math.ceil(total_bytes / chunk_size)
+        total_bytes = len(audio_data)
+        num_chunks = math.ceil(total_bytes / chunk_size)
             
-            logger.info(
-                f"Chunking raw audio ({total_bytes} bytes) into {num_chunks} segments "
-                f"({chunk_duration}s each) — up to {MAX_CONCURRENT_CHUNKS} in parallel"
-            )
-
-            # ── Semaphore for controlled parallelism ──
-            semaphore = asyncio.Semaphore(MAX_CONCURRENT_CHUNKS)
-
-            async def _process_chunk(i: int, client: httpx.AsyncClient) -> Optional[Dict]:
-                async with semaphore:
-                    start_byte = i * chunk_size
-                    end_byte = min((i + 1) * chunk_size, total_bytes)
-                    chunk_payload = audio_data[start_byte:end_byte]
-                    
-                    if not chunk_payload:
-                        return None
-                        
-                    time_offset = start_byte / bytes_per_second
-                    logger.info(f"Uploading transcript chunk {i+1}/{num_chunks} (time offset: {time_offset:.1f}s)")
-
-                    try:
-                        response = await client.post(url, headers=headers, content=chunk_payload)
-                        if response.status_code != 200:
-                            logger.error(f"Chunk {i+1} failed ({response.status_code}): {response.text[:300]}")
-                            return None
-                            
-                        result = response.json()
-                        if result.get("RecognitionStatus") == "Success":
-                            nbest = result.get("NBest", [])
-                            if nbest:
-                                best = nbest[0]
-                                text = best.get("Display", result.get("DisplayText", ""))
-                                duration_ticks = result.get("Duration", 0)
-                                offset_ticks = result.get("Offset", 0)
-                                
-                                chunk_start_s = offset_ticks / 10_000_000
-                                absolute_start_s = time_offset + chunk_start_s
-                                duration_s = duration_ticks / 10_000_000
-                                
-                                logger.info(f"Chunk {i+1} Success: found '{text[:40]}...'")
-                                
-                                return {
-                                    "chunk_index": i,
-                                    "start_seconds": round(absolute_start_s, 2),
-                                    "end_seconds": round(absolute_start_s + duration_s, 2),
-                                    "text": text,
-                                    "confidence": best.get("Confidence", None),
-                                }
-                        elif result.get("RecognitionStatus") == "NoMatch":
-                            logger.debug(f"No speech in chunk {i+1}")
-                        else:
-                            logger.warning(f"Chunk {i+1} unexpected status: {result.get('RecognitionStatus')}")
-                    except Exception as chunk_err:
-                        logger.error(f"Error processing chunk {i+1}: {chunk_err}")
-                    
-                    return None
-
-            # ── Fire all chunks in parallel ──
-            trans_start = time.time()
-            limits = httpx.Limits(
-                max_connections=MAX_CONCURRENT_CHUNKS + 2,
-                max_keepalive_connections=MAX_CONCURRENT_CHUNKS
-            )
-            async with httpx.AsyncClient(timeout=120.0, limits=limits) as client:
-                chunk_results = await asyncio.gather(
-                    *[_process_chunk(i, client) for i in range(num_chunks)]
-                )
-
-            # ── Re-assemble in order ──
-            segments = [cr for cr in chunk_results if cr is not None]
-            segments.sort(key=lambda x: x["chunk_index"])
-            # Remove chunk_index from final output
-            for seg in segments:
-                seg.pop("chunk_index", None)
-
-            logger.info(f"⚡ Parallel transcription: {len(segments)} segments in {time.time() - trans_start:.2f}s")
-            return segments
-
-        except Exception as e:
-            logger.error(f"Critical error in _transcribe_chunks_parallel: {e}")
-            return self._mock_transcription(error=str(e))
-
-    def _mock_transcription(self, error: str = None) -> List[Dict[str, Any]]:
-        """Return mock transcript when API is not configured."""
-        note = (
-            "Azure Speech credentials not configured"
-            if not error
-            else f"API error: {error}"
+        logger.info(
+            f"Chunking raw audio ({total_bytes} bytes) into {num_chunks} segments "
+            f"({chunk_duration}s each) — up to {MAX_CONCURRENT_CHUNKS} in parallel"
         )
-        return [
-            {
-                "start_seconds": 0.0,
-                "end_seconds": 5.0,
-                "text": f"[Demo transcript] Welcome to the video. ({note})",
-                "confidence": 0.95,
-            },
-            {
-                "start_seconds": 5.0,
-                "end_seconds": 12.0,
-                "text": "[Demo transcript] This is a demonstration of the video summarisation pipeline.",
-                "confidence": 0.92,
-            },
-            {
-                "start_seconds": 12.0,
-                "end_seconds": 20.0,
-                "text": "[Demo transcript] The system extracts frames and audio, then uses AI to generate insights.",
-                "confidence": 0.90,
-            },
-        ]
+
+        # ── Semaphore for controlled parallelism ──
+        semaphore = asyncio.Semaphore(MAX_CONCURRENT_CHUNKS)
+
+        async def _process_chunk(i: int, client: httpx.AsyncClient) -> Optional[Dict]:
+            async with semaphore:
+                start_byte = i * chunk_size
+                end_byte = min((i + 1) * chunk_size, total_bytes)
+                chunk_payload = audio_data[start_byte:end_byte]
+                    
+                if not chunk_payload:
+                    return None
+                        
+                time_offset = start_byte / bytes_per_second
+                logger.info(f"Uploading transcript chunk {i+1}/{num_chunks} (time offset: {time_offset:.1f}s)")
+
+                try:
+                    response = await self._post_with_retries(client, url, headers, chunk_payload)
+                            
+                    result = response.json()
+                    if result.get("RecognitionStatus") == "Success":
+                        nbest = result.get("NBest", [])
+                        if nbest:
+                            best = nbest[0]
+                            text = best.get("Display", result.get("DisplayText", ""))
+                            duration_ticks = result.get("Duration", 0)
+                            offset_ticks = result.get("Offset", 0)
+                                
+                            chunk_start_s = offset_ticks / 10_000_000
+                            absolute_start_s = time_offset + chunk_start_s
+                            duration_s = duration_ticks / 10_000_000
+                                
+                            logger.info(f"Chunk {i+1} Success: found '{text[:40]}...'")
+                                
+                            return {
+                                "chunk_index": i,
+                                "start_seconds": round(absolute_start_s, 2),
+                                "end_seconds": round(absolute_start_s + duration_s, 2),
+                                "text": text,
+                                "confidence": best.get("Confidence", None),
+                            }
+                    elif result.get("RecognitionStatus") == "NoMatch":
+                        logger.debug(f"No speech in chunk {i+1}")
+                    elif result.get("RecognitionStatus") == "Error":
+                        raise RuntimeError("recognition error")
+                    else:
+                        logger.warning(f"Chunk {i+1} unexpected status: {result.get('RecognitionStatus')}")
+                except Exception as chunk_err:
+                    logger.error(f"Error processing chunk {i+1}: {chunk_err}")
+                    raise AnalysisFailed(
+                        "Part of the sound could not be transcribed, so the analysis was stopped. Please try again."
+                    ) from chunk_err
+                    
+                return None
+
+        # ── Fire all chunks in parallel ──
+        trans_start = time.time()
+        limits = httpx.Limits(
+            max_connections=MAX_CONCURRENT_CHUNKS + 2,
+            max_keepalive_connections=MAX_CONCURRENT_CHUNKS
+        )
+        async with httpx.AsyncClient(timeout=120.0, limits=limits) as client:
+            chunk_results = await asyncio.gather(
+                *[_process_chunk(i, client) for i in range(num_chunks)]
+            )
+
+        # ── Re-assemble in order ──
+        segments = [cr for cr in chunk_results if cr is not None]
+        segments.sort(key=lambda x: x["chunk_index"])
+        # Remove chunk_index from final output
+        for seg in segments:
+            seg.pop("chunk_index", None)
+
+        logger.info(f"⚡ Parallel transcription: {len(segments)} segments in {time.time() - trans_start:.2f}s")
+        return segments

@@ -27,11 +27,16 @@ export const useMcp = () => {
   if (!context) {
     throw new Error('useMcp must be used within an McpProvider');
   }
+  const { needMcp } = context;
+  useEffect(() => { needMcp(); }, [needMcp]);
   return context;
 };
 
 export const McpProvider = ({ children }) => {
   const { isAuthenticated } = useAuth();
+  // Connections and tools load with the first page that uses them, not with every page
+  const [needed, setNeeded] = useState(false);
+  const needMcp = useCallback(() => setNeeded(true), []);
 
   const [templates, setTemplates] = useState([]);
   const [connections, setConnections] = useState([]);
@@ -108,6 +113,7 @@ export const McpProvider = ({ children }) => {
         setError(null);
         return;
       }
+      if (!needed) return;
 
       setLoading(true);
       setError(null);
@@ -134,7 +140,7 @@ export const McpProvider = ({ children }) => {
     return () => {
       isMounted = false;
     };
-  }, [isAuthenticated, fetchTemplates, fetchConnections, fetchBuilderTools]);
+  }, [isAuthenticated, needed, fetchTemplates, fetchConnections, fetchBuilderTools]);
 
   // ─── Mutation Operations ─────────────────────────────────────
   const createConnection = useCallback(async (payload) => {
@@ -254,6 +260,7 @@ export const McpProvider = ({ children }) => {
   }, [connectionVersions, fetchConnections, fetchBuilderTools]);
 
   const value = {
+    needMcp,
     templates,
     connections,
     builderTools,

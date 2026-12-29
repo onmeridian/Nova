@@ -1,7 +1,7 @@
 {
   "shared": {
     "backend": [
-      "backend/requirements.txt",
+      "backend/requirements.txt", "backend/requirements.in",
       "backend/main.py",
       "backend/nova/__init__.py",
       "backend/nova/settings.py",
@@ -41,10 +41,10 @@
         "frontend/src/services/agentPreviewQuery.js"
       ],
       "backend_tests": [
-        "test_agent_service.py", "test_agent_knowledge.py", "test_agent_scope.py",
+        "test_agent_service.py", "test_reported_*.py", "test_agent_knowledge.py", "test_agent_scope.py",
         "test_external_thread_service.py", "test_model_context.py", "test_7c_review_fixes.py"
       ],
-      "frontend_tests": ["agent-builder-upload", "agent-config-contract", "file-upload-quota-contract", "models-list"]
+      "frontend_tests": ["reported-bugs", "agent-builder-upload", "agent-config-contract", "file-upload-quota-contract", "models-list"]
     },
     "Agent Publishing": {
       "paths": [
@@ -53,8 +53,8 @@
         "frontend/src/services/publishing.service.js", "frontend/src/components/PublishAgentModal.jsx",
         "frontend/src/pages/EmbedChat.jsx", "frontend/public/widget.js"
       ],
-      "backend_tests": ["test_agent_registry.py", "test_public_agents.py", "test_publications.py"],
-      "frontend_tests": ["agent-publishing-ui", "publishing-live-contract", "widget-ui", "desktop"]
+      "backend_tests": ["test_reported_*.py", "test_agent_registry.py", "test_public_agents.py", "test_publications.py"],
+      "frontend_tests": ["reported-bugs", "agent-publishing-ui", "publishing-live-contract", "widget-ui", "desktop"]
     },
     "Agent Runs": {
       "paths": ["backend/nova/orchestration/*", "backend/nova/memory/*", "backend/nova/api/routes/trace.py"],
@@ -77,11 +77,11 @@
       "backend_tests": [
         "test_agent_tool_policy.py", "test_capability_*.py", "test_execution_broker.py", "test_external_mcp.py",
         "test_local_documents.py", "test_mcp_*.py", "test_microsoft_setup.py", "test_native_mcp_server.py",
-        "test_oauth_public_urls.py", "test_policy_engine.py", "test_reported_security_bugs.py",
+        "test_oauth_public_urls.py", "test_policy_engine.py", "test_reported_*.py",
         "test_shared_outputs.py", "test_teams_shared_upload.py", "test_tool_execution_store.py",
         "test_tool_retriever.py", "test_tool_schema_guard.py", "test_tooling_providers.py", "test_workspace_target.py"
       ],
-      "frontend_tests": ["mcp-*", "microsoft-setup-contract"]
+      "frontend_tests": ["reported-bugs", "mcp-*", "microsoft-setup-contract"]
     },
     "Models": {
       "paths": [
@@ -105,10 +105,10 @@
       ],
       "backend_tests": [
         "test_desktop_auth.py", "test_general_chat_security.py", "test_llm_connections.py", "test_nova_shared_state.py",
-        "test_reported_security_bugs.py", "test_security_activity.py", "test_storage_redis.py",
+        "test_reported_*.py", "test_security_activity.py", "test_storage_redis.py",
         "test_tooling_providers.py", "test_user_avatar.py", "test_web_search_providers_cache_quota.py"
       ],
-      "frontend_tests": ["avatar-storage", "password-reset-contract", "verify-email-contract", "trace-websocket-auth"]
+      "frontend_tests": ["reported-bugs", "avatar-storage", "password-reset-contract", "verify-email-contract", "trace-websocket-auth"]
     },
     "Chats and Files": {
       "paths": [
@@ -119,9 +119,9 @@
       "backend_tests": [
         "test_agent_knowledge.py", "test_answer_sources.py", "test_chat_without_model.py", "test_file_precision.py",
         "test_general_chat_security.py", "test_index_sweeper.py", "test_local_documents.py",
-        "test_reported_security_bugs.py", "test_shared_pages.py"
+        "test_reported_*.py", "test_shared_pages.py"
       ],
-      "frontend_tests": ["file-upload-quota-contract", "plan-approval-contract", "warning-box"]
+      "frontend_tests": ["reported-bugs", "file-upload-quota-contract", "plan-approval-contract", "warning-box"]
     },
     "Artifacts and Dashboard": {
       "paths": [
@@ -137,7 +137,7 @@
     "Prebuilt Agents": {
       "paths": ["backend/nova/prebuilt_agents/*"],
       "backend_tests": [
-        "test_external_thread_service.py", "test_reported_security_bugs.py", "test_sql_shared_db.py",
+        "test_external_thread_service.py", "test_reported_*.py", "test_sql_shared_db.py",
         "test_startup_without_cloud.py"
       ],
       "frontend_tests": []

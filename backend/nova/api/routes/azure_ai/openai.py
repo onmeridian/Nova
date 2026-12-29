@@ -113,7 +113,8 @@ async def chat_completion(
                 raise HTTPException(status_code=422, detail="Could not extract attachment text")
             if request.file_ids:
                 validate_message_filenames(files)
-            context = await document_context(latest_user_content or "", files, owner)
+            with use_model(chosen):  # how much text fits depends on the model
+                context = await document_context(latest_user_content or "", files, owner)
             if request.file_ids and not context:
                 raise HTTPException(status_code=422, detail="No readable attachment text")
 

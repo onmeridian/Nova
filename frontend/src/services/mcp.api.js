@@ -468,6 +468,12 @@ export async function apiStartMcpOAuth(payload) {
   if (payload?.token_endpoint_auth_method) {
     body.token_endpoint_auth_method = payload.token_endpoint_auth_method;
   }
+  if (payload?.reconnect) {
+    body.reconnect = {
+      capability_id: assertIdentifier(payload.reconnect.connection_id, 'reconnect.connection_id'),
+      version: payload.reconnect.version || '1.0.0',
+    };
+  }
   if (Array.isArray(payload?.scopes) && payload.scopes.length > 0) {
     body.scopes = payload.scopes;
   }
@@ -485,18 +491,17 @@ export async function apiStartMcpOAuth(payload) {
 
 /**
  * Complete OAuth callback (if called from browser redirect or query params).
- * GET /api/mcp/oauth/callback?state=...&code=...
+ * POST /api/mcp/oauth/complete
  * @param {Object} params { state, code?, iss?, error? }
  */
 export async function apiCompleteMcpOAuth({ state, code, iss, error } = {}) {
   const safeState = assertIdentifier(state, 'state');
-  const params = new URLSearchParams();
-  params.set('state', safeState);
-  if (code) params.set('code', code);
-  if (iss) params.set('iss', iss);
-  if (error) params.set('error', error);
+  const body = { state: safeState };
+  if (code) body.code = code;
+  if (iss) body.iss = iss;
+  if (error) body.error = error;
 
-  const res = await apiFetch(`/api/mcp/oauth/callback?${params.toString()}`);
+  const res = await apiFetch('/api/mcp/oauth/complete', { method: 'POST', body: JSON.stringify(body) });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     throw new Error(parseApiErrorDetail(err) || `Failed to complete MCP OAuth flow (${res.status})`);

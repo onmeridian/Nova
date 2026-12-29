@@ -209,7 +209,9 @@ async def create_visitor_session_header(
             detail="Publication token required in X-Publication-Token header",
         )
     raw_origin = (request.headers.get("origin") if (request and hasattr(request, "headers")) else None) or (payload.origin if payload else None)
-    sess_resp, allowed_origin = await PublicExecutionBroker.create_visitor_session(token, raw_origin=raw_origin)
+    sess_resp, allowed_origin = await PublicExecutionBroker.create_visitor_session(
+        token, raw_origin=raw_origin, embedding_origin=payload.origin if payload else None,
+    )
     _apply_cors(response, allowed_origin)
     return sess_resp
 
@@ -236,6 +238,7 @@ async def create_visitor_session(
     sess_resp, allowed_origin = await PublicExecutionBroker.create_visitor_session(
         token,
         raw_origin=raw_origin,
+        embedding_origin=payload.origin if payload else None,
     )
     _apply_cors(response, allowed_origin)
     return sess_resp

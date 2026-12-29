@@ -47,6 +47,10 @@ export function useChatsController() {
   const [isLoadingActive, setIsLoadingActive] = useState(false);
   const [isLocalHistory, setIsLocalHistory] = useState(false);
   const [error, setError] = useState(null);
+  const [openError, setOpenError] = useState(null); // why the chat in the URL is not open
+  // Only the newest open or create may change what is on screen: a slow reply for
+  // a chat the user has already left must not replace the one they are reading.
+  const openRequestRef = useRef(0);
 
   // One effect per store: hydrate once for the resolved user, then persist every
   // later change. The hydrate/persist split matters because `user` can arrive a
@@ -141,10 +145,14 @@ export function useChatsController() {
 
   const selectChat = useCallback(async (chatId) => {
     if (!chatId) return;
+    const request = ++openRequestRef.current;
+    setOpenError(null);
     setActiveChatId(chatId);
+    setActiveChat(null);
     setIsLoadingActive(true);
     try {
       const full = await getArenaChat(chatId);
+      if (request !== openRequestRef.current) return;
       const normalizedMessages = (full.messages || []).map((m) => {
         const rawAtts = m.attachments || m.files || m.metadata?.attachments || null;
         const isUser = m.role === 'user';
@@ -170,19 +178,24 @@ export function useChatsController() {
       // the removed id, and leaving activeChatId set would make the next send
       // target a chat that no longer exists (PUT /api/chats/{gone} -> 404, and
       // the message is lost) instead of auto-creating a fresh conversation.
-      setError(e.message || 'Failed to open chat');
-      setActiveChatId(null);
-      setActiveChat(null);
       if (e.status === 404) forgetChat(chatId);
+      if (request !== openRequestRef.current) return;
+      setOpenError(e.status === 404 ? 'This chat was not found. It may have been deleted.' : e.message || 'Failed to open chat');
+      setActiveChatId(null);
     } finally {
-      setIsLoadingActive(false);
+      if (request === openRequestRef.current) setIsLoadingActive(false);
     }
   }, [forgetChat]);
 
   const createChat = useCallback(async () => {
+    const request = ++openRequestRef.current;
+    setIsLoadingActive(false);
+    setError(null);
+    setOpenError(null);
     try {
       const created = await createArenaChat({ title: 'New Chat' });
       setChats((prev) => [toListItem(created), ...prev]);
+      if (request !== openRequestRef.current) return created.id;
       setActiveChatId(created.id);
       setActiveChat({ ...created, messages: created.messages || [] });
       return created.id;
@@ -240,6 +253,7 @@ export function useChatsController() {
     isLoadingChats,
     isLoadingActive,
     error,
+    openError,
     setError,
     loadChats,
     selectChat,

@@ -8,6 +8,14 @@ from nova.orchestration.trace import TraceManager
 
 logger = logging.getLogger(__name__)
 
+CHECK_FAILED_MESSAGES = {
+    "RETRY_REQUIRED": (
+        "I couldn't produce an answer that passed this agent's quality checks. Please try again, or add "
+        "the details or documents the answer should be based on."
+    ),
+    "VALIDATOR_FAILED": "The answer couldn't be checked just now, so it isn't shown. Please try again.",
+}
+
 
 class AgentExecutor:
     """
@@ -285,14 +293,12 @@ class AgentExecutor:
 
         if result.get("error") and result.get("error") != "HITL_REQUIRED":
             feedback = result.get("validation_feedback") or result["error"]
-            # RETRY_REQUIRED is an internal validation/safety signal, not a
-            # tool failure. Once the graph exhausts its retry budget, expose a
-            # typed output-validation error instead of leaking the sentinel.
-            if result.get("error") == "RETRY_REQUIRED":
+            # RETRY_REQUIRED and VALIDATOR_FAILED are signals between Nova's own checks. Their notes
+            # are written for the model, so the person gets a plain sentence and the log gets the rest.
+            if result["error"] in CHECK_FAILED_MESSAGES:
                 error_code = "output_validation_failed"
-                feedback = feedback if feedback != "RETRY_REQUIRED" else (
-                    "The generated response could not pass validation after retrying."
-                )
+                logger.warning("Answer rejected by the checks (%s): %s", result["error"], str(feedback)[:1500])
+                feedback = CHECK_FAILED_MESSAGES[result["error"]]
             else:
                 error_code = result.get("error_code", "tool_execution_failed")
             return {

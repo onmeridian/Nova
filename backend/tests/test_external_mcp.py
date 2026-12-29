@@ -143,8 +143,8 @@ def test_builder_metadata_inference_is_conservative():
         "search_documents", "Search approved customer documents"
     )
     assert read_risk.value == "sensitive_read"
-    assert read_metadata.operation_type == "read"
-    assert read_metadata.requires_approval is False
+    assert read_metadata.operation_type == "unknown"
+    assert read_metadata.requires_approval is True
 
     write_risk, write_metadata = infer_builder_metadata(
         "send_email", "Send an email to a recipient"

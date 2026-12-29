@@ -41,14 +41,24 @@ export default function EmbedChat() {
   const [isTyping, setIsTyping] = useState(false);
   const messagesEndRef = useRef(null);
 
-  // Listen for secure postMessage token handshakes from host window
+  const isEmbedded = window.parent !== window;
+  // The site showing this page, as the browser reports it; Nova itself when opened directly.
+  const siteOriginRef = useRef(window.location.origin);
+  // Only a draft (or this page with no link at all) may answer with sample text.
+  const isPreview = activeToken ? activeToken.startsWith('draft_') : !isEmbedded;
+  const [connectAttempt, setConnectAttempt] = useState(0);
+
+  // The site around us holds the token: tell it we are ready, and take the token only from it
   useEffect(() => {
     const handleMessage = (e) => {
+      if (e.source !== window.parent) return;
       if (e.data && e.data.type === 'SET_TOKEN' && typeof e.data.token === 'string') {
+        siteOriginRef.current = e.origin;
         setActiveToken(e.data.token.trim());
       }
     };
     window.addEventListener('message', handleMessage);
+    if (window.parent !== window) window.parent.postMessage({ type: 'NOVA_EMBED_READY' }, '*');
     return () => window.removeEventListener('message', handleMessage);
   }, []);
 
@@ -100,7 +110,7 @@ export default function EmbedChat() {
         setShowPoweredBy(profile.show_powered_by !== false);
 
         // 2. Create anonymous visitor session
-        const sess = await apiCreateVisitorSession(activeToken, window.location.origin);
+        const sess = await apiCreateVisitorSession(activeToken, siteOriginRef.current);
         if (!mounted) return;
 
         setSessionToken(sess.session_token);
@@ -131,7 +141,7 @@ export default function EmbedChat() {
     return () => {
       mounted = false;
     };
-  }, [activeToken]);
+  }, [activeToken, connectAttempt]);
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -144,6 +154,13 @@ export default function EmbedChat() {
   const handleSend = async () => {
     const text = inputValue.trim();
     if (!text || isTyping || isUnavailable) return;
+
+    if (!isPreview && !(isLiveConnected && sessionToken)) {
+      // Keep the text and try to connect again; never answer with made-up replies
+      setErrorMessage('Not connected yet. Please send your message again in a moment.');
+      if (activeToken) setConnectAttempt((attempt) => attempt + 1);
+      return;
+    }
 
     const userMsg = {
       id: Date.now(),
@@ -174,7 +191,7 @@ export default function EmbedChat() {
         if (err.status === 401) {
           // Session expired: recreate session and prompt retry
           try {
-            const freshSess = await apiCreateVisitorSession(activeToken, window.location.origin);
+            const freshSess = await apiCreateVisitorSession(activeToken, siteOriginRef.current);
             setSessionToken(freshSess.session_token);
             setThreadId(freshSess.thread_id);
             setErrorMessage('Your session was refreshed. Please resend your message.');
@@ -244,7 +261,7 @@ export default function EmbedChat() {
       style={{ '--primary-accent': primaryColor }}
     >
       {/* ─── PREVIEW DISCLAIMER (SHOWN ONLY IN SIMULATION / DRAFT MODE) ─── */}
-      {!isLiveConnected && !isUnavailable && (
+      {isPreview && !isUnavailable && (
         <div className="bg-amber-500/10 border-b border-amber-500/20 px-3 py-1.5 flex items-center justify-between text-[11px] font-medium text-amber-700 dark:text-amber-300 shrink-0">
           <div className="flex items-center gap-1.5 truncate">
             <AlertCircle size={13} className="shrink-0 text-amber-600 dark:text-amber-400" />
@@ -302,7 +319,7 @@ export default function EmbedChat() {
             <div className="flex items-center gap-1.5 mt-0.5">
               <span className={`w-1.5 h-1.5 rounded-full ${isUnavailable ? 'bg-rose-500' : (isLiveConnected ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400')}`}></span>
               <span className={`text-[11px] font-medium ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                {isUnavailable ? 'Unavailable' : (isLiveConnected ? 'Online · Meridian Nova' : 'Offline Preview')}
+                {isUnavailable ? 'Unavailable' : (isLiveConnected ? 'Online · Meridian Nova' : isPreview ? 'Offline Preview' : 'Not connected')}
               </span>
             </div>
           </div>
@@ -317,7 +334,7 @@ export default function EmbedChat() {
               color: primaryColor,
             }}
           >
-            {isLiveConnected ? 'Live' : 'Preview'}
+            {isLiveConnected ? 'Live' : isPreview ? 'Preview' : 'Offline'}
           </span>
         </div>
       </div>

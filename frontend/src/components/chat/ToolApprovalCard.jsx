@@ -134,6 +134,25 @@ export default function ToolApprovalCard({
           </div>
         )}
 
+        {execution && 'input_values' in execution && !effectiveDecision && (
+          execution.input_values ? (
+            <dl className="max-h-72 space-y-2 overflow-y-auto rounded-xl border border-border bg-surface-subtle p-3.5 text-xs" aria-label="What will be sent">
+              {Object.entries(execution.input_values).map(([name, value]) => (
+                <div key={name}>
+                  <dt className="font-semibold text-text-secondary">{name.replace(/_/g, ' ')}</dt>
+                  <dd className="whitespace-pre-wrap break-words text-text-primary">
+                    {typeof value === 'string' ? value : JSON.stringify(value, null, 2)}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          ) : (
+            <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-xs text-red-700 font-medium">
+              The values of this action cannot be shown. Choose No if you are not sure what it will do.
+            </div>
+          )
+        )}
+
         {derived.resumePending && !effectiveDecision && (
           <div className="p-3 bg-blue-50 border border-blue-200 rounded-xl text-xs text-blue-800 font-medium">
             Your approval was recorded, but the agent has not resumed yet. Click Yes to continue.

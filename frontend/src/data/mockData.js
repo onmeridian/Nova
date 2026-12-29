@@ -20,8 +20,8 @@ export const services = [
   },
   {
     id: 4,
-    title: 'Security & Compliance',
-    description: 'Enterprise-grade security with SOC 2, GDPR, and HIPAA compliance built into every solution.',
+    title: 'Security & Control',
+    description: 'Access control, encrypted secrets and approval steps for sensitive actions, built into every agent.',
     icon: 'Shield',
   },
 ];
@@ -53,10 +53,10 @@ export const solutions = [
 
 // ─── Why Choose Us ─────────────────────────────────────
 export const whyChooseUs = [
-  { id: 1, title: 'Enterprise-Grade Trust', description: 'SOC 2 compliant with 99.9% uptime SLA and dedicated support.' },
+  { id: 1, title: 'Enterprise-Grade Trust', description: 'People approve sensitive actions, and every tool call is recorded.' },
   { id: 2, title: 'Scalable Architecture', description: 'Built to handle millions of transactions across distributed systems.' },
   { id: 3, title: 'Seamless Integration', description: 'Connect with 200+ enterprise tools and platforms out of the box.' },
-  { id: 4, title: 'Dedicated Support', description: '24/7 enterprise support with a dedicated customer success manager.' },
+  { id: 4, title: 'Dedicated Support', description: 'The Meridian team helps you plan, build and run your agents.' },
   { id: 5, title: 'Rapid Deployment', description: 'Go from concept to production in weeks, not months.' },
   { id: 6, title: 'Data Privacy', description: 'Your data stays yours. Full encryption and data residency controls.' },
 ];
@@ -153,7 +153,7 @@ export const agentIndustries = ['All', 'Finance', 'Support', 'Legal', 'Sales', '
 export const dashboardStats = [
   { id: 1, label: 'Active Agents', value: '12', change: '+2 this month', trend: 'up' },
   { id: 2, label: 'Tasks Completed', value: '8,431', change: '+18% vs last month', trend: 'up' },
-  { id: 3, label: 'System Status', value: 'Operational', change: '99.9% uptime', trend: 'stable' },
+  { id: 3, label: 'System Status', value: 'Operational', change: 'All services up', trend: 'stable' },
   { id: 4, label: 'API Calls Today', value: '24,892', change: '+5% vs yesterday', trend: 'up' },
 ];
 

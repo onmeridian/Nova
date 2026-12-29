@@ -544,6 +544,12 @@ class AgentRuntimeService:
                     continue
                 msg_metadata = msg.get("metadata", {}) or {}
                 if msg_metadata.get("structured_plan") and sanitized_query.strip().lower() in APPROVAL_WORDS:
+                    # One approval starts a plan once, even if "yes" arrives twice.
+                    if not await AgentRuntimeStore.claim_plan(msg):
+                        raise HTTPException(
+                            status_code=409,
+                            detail="This plan was already started. Ask again if you want a new plan.",
+                        )
                     pre_approved_plan = msg_metadata.get("structured_plan")
                 if msg_metadata.get("blackboard", {}) and not historical_blackboard:
                     historical_blackboard = msg_metadata.get("blackboard", {})

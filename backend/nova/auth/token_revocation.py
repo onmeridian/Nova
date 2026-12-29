@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from nova.storage.mongo import get_revoked_tokens_collection
 
@@ -27,7 +27,9 @@ async def revoke_token(jti: str, user_id: str, exp: int) -> None:
                     exp, tz=timezone.utc
                 ),
                 "revoked_at": datetime.now(timezone.utc),
-            }
+            },
+            # A sign-out also ends the short overlap of a replaced token
+            "$unset": {"rotated_at": ""},
         },
         upsert=True,
     )
@@ -46,3 +48,38 @@ async def is_token_revoked(jti: str) -> bool:
     )
 
     return revoked_token is not None
+
+
+# Tabs share one refresh token and can renew at the same moment, and a reply can get
+# lost on the way. A replaced token therefore keeps working for a moment.
+ROTATION_OVERLAP = timedelta(seconds=60)
+
+
+async def retire_refresh_token(jti: str, user_id: str, exp: int) -> None:
+    """Mark a refresh token as replaced. Using it again does not extend its overlap."""
+    now = datetime.now(timezone.utc)
+    await get_revoked_tokens_collection().update_one(
+        {"jti": jti},
+        {
+            "$setOnInsert": {
+                "jti": jti,
+                "user_id": user_id,
+                "expires_at": datetime.fromtimestamp(exp, tz=timezone.utc),
+                "revoked_at": now,
+                "rotated_at": now,
+            }
+        },
+        upsert=True,
+    )
+
+
+async def is_refresh_token_usable(jti: str) -> bool:
+    record = await get_revoked_tokens_collection().find_one({"jti": jti}, {"rotated_at": 1})
+    if record is None:
+        return True
+    rotated_at = record.get("rotated_at")
+    if rotated_at is None:
+        return False
+    if rotated_at.tzinfo is None:
+        rotated_at = rotated_at.replace(tzinfo=timezone.utc)
+    return datetime.now(timezone.utc) - rotated_at < ROTATION_OVERLAP

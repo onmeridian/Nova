@@ -287,6 +287,17 @@ def _trusted_proxy_networks() -> list[ipaddress.IPv4Network | ipaddress.IPv6Netw
     return networks
 
 
+def warn_about_proxies() -> None:
+    """Behind a gateway that Nova does not know, everyone shares one address and so one sign-in limit."""
+    if settings.APP_ENV != "production" or not settings.RATE_LIMIT_ENABLED:
+        return
+    if len(_trusted_proxy_networks()) < max(1, len(settings.TRUSTED_PROXY_CIDRS)):
+        logger.warning(
+            "TRUSTED_PROXY_CIDRS is missing or has an invalid entry. If Nova runs behind a gateway, all users "
+            "share one sign-in limit until it lists the gateway's address range, e.g. 10.0.0.0/16."
+        )
+
+
 def _is_trusted_proxy(
     ip_str: str,
     networks: list[ipaddress.IPv4Network | ipaddress.IPv6Network],

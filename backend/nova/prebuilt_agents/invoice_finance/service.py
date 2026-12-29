@@ -1,10 +1,13 @@
 import os
 import logging
 from typing import Optional, Any
+import asyncio
+
 from azure.ai.formrecognizer import DocumentAnalysisClient
 from azure.core.credentials import AzureKeyCredential
 
 logger = logging.getLogger(__name__)
+ANALYSIS_SECONDS = 180
 
 class InvoiceFinanceService:
     def __init__(self):
@@ -28,8 +31,14 @@ class InvoiceFinanceService:
         try:
             client = self.get_client()
             # Limit to first 2 pages
-            poller = client.begin_analyze_document("prebuilt-document", document=file_data, pages="1-2")
-            result = poller.result()
+            def read():
+                poller = client.begin_analyze_document("prebuilt-document", document=file_data, pages="1-2")
+                poller.wait(ANALYSIS_SECONDS)
+                if not poller.done():
+                    raise TimeoutError("Reading the document took too long. Please try again.")
+                return poller.result()
+
+            result = await asyncio.to_thread(read)
 
             # Helper to format polygon points
             def format_polygon(polygon):

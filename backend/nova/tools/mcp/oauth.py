@@ -137,23 +137,45 @@ class McpOAuthService:
         )
 
     @staticmethod
-    async def discard_state(state: str) -> None:
+    async def return_origin(state: str) -> str | None:
+        """The web app address a sign-in was started from. Leaves the state usable."""
+
+        if not state or len(state) > 512 or not state.isascii():
+            return None
+        try:
+            document = await _collection().find_one({"_id": _state_hash(state)}, {"frontend_origin": 1})
+        except PyMongoError as exc:
+            raise McpOAuthError("OAuth callback store is unavailable") from exc
+        return (document or {}).get("frontend_origin")
+
+    @staticmethod
+    async def _consume_state(state: str, user_id: str) -> dict[str, Any]:
+        """Take a sign-in attempt once, and only for the person who started it."""
+
+        if not state or len(state) > 512 or not state.isascii():
+            raise McpOAuthError("OAuth callback parameters are invalid")
+        try:
+            document = await _collection().find_one_and_delete({
+                "_id": _state_hash(state), "user_id": user_id, "expires_at": {"$gt": _utcnow()}
+            })
+        except PyMongoError as exc:
+            raise McpOAuthError("OAuth callback store is unavailable") from exc
+        if not document:
+            raise McpOAuthError(
+                "This connection was started by another Nova account, has expired, or was already used. "
+                "Start again from Nova."
+            )
+        return document
+
+    @classmethod
+    async def discard_state(cls, state: str, user_id: str) -> None:
         """Consume a denied OAuth attempt so its state cannot be replayed.
 
         The provider redirects with ``error`` instead of ``code`` when the user
         cancels. Atomic deletion makes that state unusable for later callbacks.
         """
 
-        if not state or len(state) > 512:
-            raise McpOAuthError("OAuth callback parameters are invalid")
-        try:
-            document = await _collection().find_one_and_delete({
-                "_id": _state_hash(state), "expires_at": {"$gt": _utcnow()}
-            })
-        except PyMongoError as exc:
-            raise McpOAuthError("OAuth callback store is unavailable") from exc
-        if not document:
-            raise McpOAuthError("OAuth state is invalid, expired, or already used")
+        await cls._consume_state(state, user_id)
 
     @classmethod
     async def inspect_authentication(cls, endpoint: str) -> dict[str, Any]:
@@ -344,6 +366,8 @@ class McpOAuthService:
         supplied_client_secret: str | None = None,
         supplied_token_auth_method: str | None = None,
         requested_scopes: list[str] | None = None,
+        frontend_origin: str | None = None,
+        reconnect: VersionedCapabilityRef | None = None,
     ) -> dict[str, Any]:
         """Start a ten-minute, owner-bound OAuth authorization transaction.
 
@@ -366,6 +390,20 @@ class McpOAuthService:
             callback.scheme == "http" and callback.hostname not in {"localhost", "127.0.0.1"}
         ):
             raise McpOAuthError("OAuth callback must use HTTPS outside local development")
+        if reconnect:
+            # Renew this connection's sign-in. Everything else about it stays as it is.
+            record = await CapabilityCatalog.get_owned(
+                CapabilityKind.MCP_SERVER, reconnect.capability_id, reconnect.version, user_id
+            )
+            spec = McpServerDefinitionSpec.model_validate(record["spec"])
+            if spec.authentication.mode != AuthenticationMode.OAUTH2:
+                raise McpOAuthError("This connection does not sign in through its provider")
+            endpoint, template_ref = spec.endpoint_ref, None
+            if not supplied_client_id:
+                client = await cls._registered_client(user_id, spec.authentication.secret_ref or "")
+                supplied_client_id = client.get("client_id")
+                supplied_client_secret = client.get("client_secret")
+                supplied_token_auth_method = client.get("token_endpoint_auth_method")
         if template_ref:
             template = await CapabilityCatalog.get(
                 CapabilityKind.MCP_SERVER, template_ref.capability_id, template_ref.version,
@@ -435,6 +473,7 @@ class McpOAuthService:
         payload = {
             "user_id": user_id, "name": name, "endpoint": endpoint,
             "template_ref": template_ref.model_dump(mode="json") if template_ref else None,
+            "reconnect": reconnect.model_dump(mode="json") if reconnect else None,
             "verifier": verifier, "callback_url": callback_url, "scopes": scopes,
             **registration, **metadata,
         }
@@ -442,6 +481,7 @@ class McpOAuthService:
         try:
             await _collection().insert_one({
                 "_id": _state_hash(state), "payload_ciphertext": encrypt_payload(payload),
+                "user_id": user_id, "frontend_origin": frontend_origin,
                 "expires_at": expires_at, "created_at": _utcnow(),
             })
         except PyMongoError as exc:
@@ -461,8 +501,24 @@ class McpOAuthService:
             "registration_method": registration["registration_method"],
         }
 
+    @staticmethod
+    async def _registered_client(user_id: str, secret_ref: str) -> dict[str, Any]:
+        """The OAuth client the user typed in for a connection, if they had to."""
+
+        from nova.secrets.key_vault import get_credential
+
+        try:
+            bundle = json.loads(
+                await get_credential(user_id, secret_ref.removeprefix("mongodb-user://")) or "{}"
+            )
+        except ValueError:
+            return {}
+        return bundle if bundle.get("registration_method") == "user_provided" else {}
+
     @classmethod
-    async def callback(cls, *, state: str, code: str, issuer: str | None = None) -> dict[str, Any]:
+    async def callback(
+        cls, *, user_id: str, state: str, code: str, issuer: str | None = None
+    ) -> dict[str, Any]:
         """Complete OAuth once and create the authenticated MCP connection.
 
         State is hashed for lookup and atomically deleted before code exchange,
@@ -472,16 +528,9 @@ class McpOAuthService:
         browser, catalog, planner, or LLM.
         """
 
-        if not state or len(state) > 512 or not code or len(code) > 4096:
+        if not code or len(code) > 4096:
             raise McpOAuthError("OAuth callback parameters are invalid")
-        try:
-            document = await _collection().find_one_and_delete({
-                "_id": _state_hash(state), "expires_at": {"$gt": _utcnow()}
-            })
-        except PyMongoError as exc:
-            raise McpOAuthError("OAuth callback store is unavailable") from exc
-        if not document:
-            raise McpOAuthError("OAuth state is invalid, expired, or already used")
+        document = await cls._consume_state(state, user_id)
         # Atomic state consumption blocks callback replay before exchanging the code.
         payload = decrypt_payload(document["payload_ciphertext"])
         if issuer and issuer.rstrip("/") != str(payload["issuer"]).rstrip("/"):
@@ -522,6 +571,16 @@ class McpOAuthService:
         }
         from nova.tools.mcp.connections import McpConnectionService
 
+        if payload.get("reconnect"):
+            existing = VersionedCapabilityRef.model_validate(payload["reconnect"])
+            validation = await McpConnectionService.reconnect(
+                user_id=user_id, connection_id=existing.capability_id, version=existing.version,
+                credential=json.dumps(bundle, separators=(",", ":")),
+            )
+            connection = await CapabilityCatalog.get_owned(
+                CapabilityKind.MCP_SERVER, existing.capability_id, existing.version, user_id
+            )
+            return {"connection": connection, "validation": validation}
         return await McpConnectionService.connect(
             user_id=payload["user_id"], name=payload["name"],
             template_ref=(VersionedCapabilityRef.model_validate(payload["template_ref"])

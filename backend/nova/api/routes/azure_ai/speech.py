@@ -44,7 +44,7 @@ async def text_to_speech_endpoint(request: SpeechTTSRequest, current_user: dict 
             "AZURE_SPEECH_KEY", "AZURE_SPEECH_REGION"
         ])
 
-        audio_data = text_to_speech(request.text, credentials=creds)
+        audio_data = await asyncio.to_thread(text_to_speech, request.text, credentials=creds)
         return Response(content=audio_data, media_type="audio/wav")
     except HTTPException as he:
         raise he

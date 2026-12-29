@@ -52,6 +52,7 @@ test('ALLOWED_AGENT_CONFIG_FIELDS matches backend allowed set exactly', () => {
     'crew_roles',
     'validator_config',
     'executor_policy',
+    'knowledge_file_ids',
   ]);
   assert.equal(ALLOWED_AGENT_CONFIG_FIELDS.length, expectedBackendFields.size);
   ALLOWED_AGENT_CONFIG_FIELDS.forEach(f => {

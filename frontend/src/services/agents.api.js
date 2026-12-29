@@ -79,8 +79,6 @@ export async function apiCreateAgent(query = null, name = null, blueprint = null
   if (query) body.query = query;
   if (name) body.name = name;
 
-  console.log("Creating agent with payload:", body);
-
   const res = await apiFetch('/api/agents/blueprint', {
     method: 'POST',
     body: JSON.stringify(body),
@@ -137,6 +135,19 @@ export async function apiListAgents() {
 // ─── Microsoft Teams Integration ─────────────────────
 
 
+
+/** Finish a Microsoft sign-in for the signed-in person, who must be the one who started it. */
+export async function apiCompleteTeamsOAuth({ state, code, error } = {}) {
+  const res = await apiFetch('/api/teams/oauth/complete', {
+    method: 'POST',
+    body: JSON.stringify({ state, code, error }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(parseApiErrorDetail(err) || 'Microsoft Teams could not be connected.');
+  }
+  return res.json();
+}
 
 export async function apiConnectAgentToTeams(agentId, replaceExisting = false) {
   if (!agentId) {
@@ -236,6 +247,7 @@ export const ALLOWED_AGENT_CONFIG_FIELDS = [
   'crew_roles',
   'validator_config',
   'executor_policy',
+  'knowledge_file_ids',
 ];
 
 /**
@@ -479,8 +491,7 @@ export async function apiGetSubAgentHistories(agentId) {
 
 // ─── Export ────────────────────────────────────────────
 // TODO(agent-integration): backend exposes a single GET /api/agents/{id}/export
-// (format via query). Confirm the supported `format` values and the exe
-// download-token flow below against the live backend.
+// (format via query): `blueprint` or `zip`.
 /** Fast: agent blueprint JSON — use with runner_stub.py + .env on the user's machine. */
 export async function apiExportAgentBlueprint(agentId) {
   return downloadAuthenticatedFile(
@@ -497,42 +508,6 @@ export async function apiExportAgentZip(agentId) {
     `/api/agents/${encodeURIComponent(agentId)}/export?format=zip`,
     `agent_${agentId}_portable.zip`
   );
-}
-
-/**
- * Customer download: thin Windows .exe with agent id/name + API URL.
- * It logs in and calls the hosted backend, so framework code is not shipped.
- */
-export async function apiExportAgentExe(agentId) {
-  const token = getAccessToken();
-  let res = await fetch(
-    `${API_BASE}/api/agents/${encodeURIComponent(agentId)}/export?format=exe`,
-    { headers: token ? { Authorization: `Bearer ${token}` } : {} }
-  );
-
-  if (res.status === 401 && getRefreshToken()) {
-    const refreshed = await refreshAccessToken();
-    if (refreshed) {
-      res = await fetch(
-        `${API_BASE}/api/agents/${encodeURIComponent(agentId)}/export?format=exe`,
-        { headers: { Authorization: `Bearer ${getAccessToken()}` } }
-      );
-    }
-  }
-
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(parseApiErrorDetail(err) || `Export failed (${res.status})`);
-  }
-
-  const data = await res.json();
-  if (!data.download_token) {
-    throw new Error(data.message || 'Export did not return a download link.');
-  }
-
-  const fileUrl = `${API_BASE}${data.download_url || `/api/agents/export/file?token=${encodeURIComponent(data.download_token)}`}`;
-  window.location.assign(fileUrl);
-  return data;
 }
 
 // ─── File Upload & Management ─────────────────────────

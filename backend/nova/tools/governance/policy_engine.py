@@ -9,7 +9,6 @@ from nova.tools.schemas import (
     ExecutionContext,
     PolicyDecision,
     PolicyDecisionType,
-    RiskLevel,
     ToolDefinitionSpec,
 )
 from nova.tools.governance.schemas import AgentToolGovernance
@@ -72,7 +71,7 @@ class PolicyEngine:
                 reason="File execution requires an authorized file ID",
                 evaluated_at=now,
             )
-        if spec.requires_approval or spec.risk_level in {RiskLevel.WRITE, RiskLevel.DESTRUCTIVE} or (
+        if spec.needs_approval or (
             agent_governance is not None and agent_governance.confirmation_required
         ):
             return PolicyDecision(
@@ -80,7 +79,7 @@ class PolicyEngine:
                 policy_refs=spec.policy_refs,
                 reason=(
                     "Tool policy requires explicit user approval"
-                    if spec.requires_approval or spec.risk_level in {RiskLevel.WRITE, RiskLevel.DESTRUCTIVE}
+                    if spec.needs_approval
                     else "Agent owner requires confirmation for this tool"
                 ),
                 evaluated_at=now,

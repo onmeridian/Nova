@@ -1,204 +1,53 @@
-# Frontend Integration Notes
+# Using the API from a web page
 
-## Auth
+Every path, field and answer is in [API_REFERENCE.md](API_REFERENCE.md). This page explains the flows that need
+more than one call. The website's own code for them is in `frontend/src/services/`.
 
-Use main backend login:
+## Sign in
 
-```text
-POST /login
-```
+1. `POST /api/auth/login` with `email` and `password` returns an access token and a refresh token.
+2. Send `Authorization: Bearer <access token>` with every call.
+3. On a 401, call `POST /api/auth/refresh` once and repeat the call. If that fails, sign in again.
 
-Store the `access_token`.
+One sign-in covers agents, chats and every AI service. New accounts confirm their email address first.
 
-Send it for protected requests:
+## Chats
 
-```http
-Authorization: Bearer <access_token>
-```
+`POST /api/chats` creates a chat, `PUT /api/chats/{chat_id}` adds a message, `GET /api/chats/{chat_id}` returns the
+chat with all messages. The answer itself comes from `POST /api/openai/chat`.
 
-This token works for both:
+## Create an agent
 
-```text
-/api/agents/*
-/api/arena/*
-```
+1. `POST /api/agents/files` uploads knowledge files and returns their IDs.
+2. `POST /api/agents/preview` drafts an agent from a description. Nothing is saved.
+3. `POST /api/agents` saves the draft. `PATCH /api/agents/{agent_id}/config` changes it later.
 
-There is only one login system. Arena APIs reuse the main backend JWT auth directly through `core/security/auth.py`, so the frontend should not build a separate Arena login flow.
+## Run an agent and follow it live
 
-## Route Prefixes
+1. Make up a trace ID. Get a ticket from `POST /api/auth/ws-ticket` and connect to
+   `/api/ws/trace/{trace_id}?ticket=...`. A ticket works once, for a few seconds.
+2. `POST /api/agents/{agent_id}/run` with `message` and `payload: {"trace_id": "..."}`, the same trace ID.
+3. Show the events: `planning_start`, `planning_complete`, `mission_start`, `crew_step_start`, `crew_step_complete`,
+   `crew_handoff`, `validating_start`, `validating_complete`, `mission_complete`.
+4. The run's own answer is the final word. Events can be missed; the answer lists the steps in `collaboration`.
 
-Frontend should call through gateway-style paths:
+## Approvals
 
-```text
-/api/...
-```
+When the answer has `hitl_pending: true`, look at `approval_type`:
 
-Dynamic agent routes:
+| Type | What to do |
+| --- | --- |
+| `plan` | Show `flight_plan_steps`. Send "Yes" or "No" as the next message of the same thread. |
+| `tool` | Show `GET /api/tool-executions/{execution_id}`. Send the decision to `/approval`, then call `/resume`. |
+| `input` | Ask the person for the missing detail and send it as the next message. |
 
-```text
-/api/agents/...
-```
+After `/resume` the run goes on and can stop at the next approval, so check `data.hitl_pending` again.
 
-Arena feature routes:
+## Own Azure keys
 
-```text
-/api/arena/...
-```
+`GET /api/credentials/schema` lists the names, `POST /api/credentials` saves one, `GET /api/credentials` lists the
+saved names and never the values. Without own keys, Nova's own are used.
 
-The backend internally strips `/api`.
+## Overview page
 
-## Main Frontend Areas
-
-Suggested navigation groups:
-
-```text
-Agents
-Arena Services
-Arena Chats
-Credentials
-Usage
-```
-
-## Agents UI
-
-Useful APIs:
-
-```text
-POST /api/agents/preview
-POST /api/agents/create
-GET  /api/agents/me
-POST /api/agents/{agent_id}/run
-GET  /api/agents/{agent_id}/context
-GET  /api/agents/{agent_id}/blackboard
-GET  /api/agents/{agent_id}/sub_agent_histories
-GET  /api/agents/{agent_id}/config
-PATCH /api/agents/{agent_id}/config
-```
-
-Run response can include:
-
-```json
-{
-  "response": "final answer",
-  "trace_id": "trace_xxxx",
-  "thread_id": "thread_xxxx",
-  "collaboration": {},
-  "token_usage": {},
-  "hitl_pending": true,
-  "flight_plan_steps": []
-}
-```
-
-If `hitl_pending` is true, show approval UI.
-
-## Trace UI
-
-Connect WebSocket:
-
-```text
-/api/ws/trace/{trace_id}
-```
-
-Show live execution state from events.
-
-## Arena Services UI
-
-Use:
-
-```text
-/api/arena/openai/chat
-/api/arena/search/query
-/api/arena/vision/analyze
-/api/arena/document/analyze
-/api/arena/language/analyze
-/api/arena/speech/tts
-/api/arena/speech/stt
-/api/arena/translator/translate
-/api/arena/content_safety/analyze
-/api/arena/image/generate
-```
-
-Most service routes require Azure credentials. If credentials are absent, service code falls back to environment values.
-
-## Credentials UI
-
-Use:
-
-```text
-GET    /api/arena/credentials/schema
-POST   /api/arena/credentials
-GET    /api/arena/credentials
-DELETE /api/arena/credentials/{key_name}
-```
-
-Never show secret values after save. The API lists names only.
-
-Credential keys are environment-style names:
-
-```text
-AZURE_OPENAI_ENDPOINT
-AZURE_OPENAI_API_KEY
-AZURE_OPENAI_DEPLOYMENT_NAME
-AZURE_SEARCH_ENDPOINT
-AZURE_SEARCH_API_KEY
-AZURE_VISION_ENDPOINT
-AZURE_VISION_API_KEY
-AZURE_DOCUMENT_ENDPOINT
-AZURE_DOCUMENT_API_KEY
-AZURE_LANGUAGE_ENDPOINT
-AZURE_LANGUAGE_API_KEY
-AZURE_SPEECH_KEY
-AZURE_SPEECH_REGION
-AZURE_TRANSLATOR_KEY
-AZURE_TRANSLATOR_REGION
-AZURE_TRANSLATOR_ENDPOINT
-AZURE_CONTENT_SAFETY_ENDPOINT
-AZURE_CONTENT_SAFETY_API_KEY
-```
-
-## Arena Chats UI
-
-Use:
-
-```text
-POST   /api/arena/chats
-GET    /api/arena/chats
-GET    /api/arena/chats/{chat_id}
-PUT    /api/arena/chats/{chat_id}
-POST   /api/arena/chats/{chat_id}/upload
-DELETE /api/arena/chats/{chat_id}
-POST   /api/arena/chats/generate-title
-POST   /api/arena/chats/generate-title-stream
-```
-
-Arena chats are separate from dynamic-agent `threads/messages`.
-
-## Fixed Arena Agents UI
-
-Mounted fixed agents:
-
-```text
-/api/arena/call-audit/analyze
-/api/arena/recruitment/generate-jd
-/api/arena/recruitment/analyze/single
-/api/arena/recruitment/analyze/batch
-/api/arena/gd/analyze
-/api/arena/compliance/analyze/text
-/api/arena/compliance/analyze/document
-/api/arena/data-insights/analyze/text
-/api/arena/data-insights/analyze/file
-/api/arena/invoice-finance/analyze
-/api/arena/legal/chat
-/api/arena/legal/analyze
-/api/arena/legal/draft
-```
-
-## Not Available Yet
-
-Do not build UI for:
-
-```text
-/api/arena/sql-agent/*
-```
-
-Reason: the old route used DuckDB. The project is moving MongoDB-only.
+`GET /api/dashboard/summary` returns approvals, runs and tokens. See [dashboard-api.md](dashboard-api.md).

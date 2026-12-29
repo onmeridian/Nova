@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import re
 import uuid
@@ -75,7 +76,7 @@ async def upload_user_file(user_id: str, file: UploadFile) -> Dict:
     blob_name = _new_blob_name(user_id, file.filename)
     try:
         print(f"Attempting blob upload: {blob_name}")
-        file_url = upload_blob_from_file(blob_name, BytesIO(file_content))
+        file_url = await asyncio.to_thread(upload_blob_from_file, blob_name, BytesIO(file_content))
         print(f"Blob upload SUCCESS: {file_url}")
     except HTTPException as he:
         print(f"Blob upload FAILED (HTTP): {he.detail}")
@@ -124,7 +125,7 @@ async def delete_user_files(user_id: str, files: list):
             logger.warning(f"Skipped deleting a file outside the folder of user {user_id}")
         elif blob_name:
             try:
-                delete_blob(settings.CONTAINER_NAME, blob_name, is_prefix=False)
+                await asyncio.to_thread(delete_blob, settings.CONTAINER_NAME, blob_name, is_prefix=False)
                 total_freed += size
             except Exception as e:
                 logger.error(f"Failed to delete blob {blob_name}: {e}")

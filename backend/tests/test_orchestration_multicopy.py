@@ -137,6 +137,7 @@ class SharedTraceSocketTests(unittest.TestCase):
 
     token = _Base.token
     emit = _Base.emit
+    ticket = _Base.ticket
 
     def setUp(self):
         from tests.redis_testing import test_redis_url
@@ -160,7 +161,7 @@ class SharedTraceSocketTests(unittest.TestCase):
         from tests.test_trace_websocket import ALICE as ALICE_ID
 
         channel = f"{self.prefix}trace:{ALICE_ID}:trace_test"
-        with self.client.websocket_connect(f"/api/ws/trace/trace_test?token={self.token()}",
+        with self.client.websocket_connect(f"/api/ws/trace/trace_test?ticket={self.ticket()}",
                                            headers={"Origin": "https://arena.example"}) as ws:
             for _ in range(300):
                 if self.raw.pubsub_numsub(channel)[0][1] >= 1:
@@ -185,7 +186,7 @@ class SharedTraceSocketTests(unittest.TestCase):
 
         channel = f"{self.prefix}trace:{ALICE_ID}:trace_test"
         with mock.patch.object(PubSub, "subscribe", slow_subscribe), \
-                self.client.websocket_connect(f"/api/ws/trace/trace_test?token={self.token()}",
+                self.client.websocket_connect(f"/api/ws/trace/trace_test?ticket={self.ticket()}",
                                               headers={"Origin": "https://arena.example"}) as ws:
             self.assertGreaterEqual(self.raw.pubsub_numsub(channel)[0][1], 1)  # a run started now loses nothing
             self.emit({"n": 1})
@@ -199,6 +200,7 @@ class TraceRedisDownTests(unittest.TestCase):
 
     token = _Base.token
     emit = _Base.emit
+    ticket = _Base.ticket
 
     def setUp(self):
         patcher = mock.patch.object(settings, "REDIS_URL", "redis://127.0.0.1:1/0")
@@ -209,7 +211,7 @@ class TraceRedisDownTests(unittest.TestCase):
         self._Base.setUp(self)
 
     def test_local_events_still_arrive(self):
-        with self.client.websocket_connect(f"/api/ws/trace/trace_test?token={self.token()}",
+        with self.client.websocket_connect(f"/api/ws/trace/trace_test?ticket={self.ticket()}",
                                            headers={"Origin": "https://arena.example"}) as ws:
             self.emit({"n": 1})
             self.assertEqual(ws.receive_json(), {"n": 1})

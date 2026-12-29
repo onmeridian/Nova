@@ -2,6 +2,7 @@
 routers/vision.py
 Computer Vision endpoint.
 """
+import asyncio
 from fastapi import APIRouter, HTTPException, Depends, File, UploadFile
 
 from nova.integrations.azure_ai.vision_service import analyze_image
@@ -30,7 +31,7 @@ async def analyze_image_endpoint(file: UploadFile = File(...), current_user: dic
         ])
 
         image_data = await file.read()
-        result = analyze_image(image_data, credentials=creds)
+        result = await asyncio.to_thread(analyze_image, image_data, credentials=creds)
 
         response = {
             "caption": result.caption.text if result.caption else None,

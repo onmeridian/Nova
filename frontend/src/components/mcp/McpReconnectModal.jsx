@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   X, Key, ShieldCheck, Lock, Eye, EyeOff, AlertTriangle,
   Loader2, CheckCircle2, RefreshCw, Sparkles
@@ -6,6 +6,9 @@ import {
 import Button from '../Button';
 import Badge from '../Badge';
 import { useMcp } from '../../context/McpContext';
+import { onOAuthResult } from '../../utils/oauthResult';
+
+const CANCELLED = 'reconnect-cancelled';
 
 export default function McpReconnectModal({
   isOpen,
@@ -13,13 +16,17 @@ export default function McpReconnectModal({
   connection,
   onSuccess = null,
 }) {
-  const { reconnectConnection, validateConnection, startOAuth } = useMcp();
+  const { reconnectConnection, validateConnection, startOAuth, fetchConnections } = useMcp();
 
   const [credential, setCredential] = useState('');
   const [showSecret, setShowSecret] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
+  const [progressMessage, setProgressMessage] = useState('');
+
+  const stopWaitingRef = useRef(null);
+  useEffect(() => () => stopWaitingRef.current?.(), [isOpen]);
 
   if (!isOpen || !connection) return null;
 
@@ -28,6 +35,34 @@ export default function McpReconnectModal({
   const authMode = (connection.auth_mode || 'none').toLowerCase();
   const isEditableSecret = authMode === 'bearer_token' || authMode === 'bearer' || authMode === 'api_key';
   const isOAuth = authMode === 'oauth2';
+
+  /** Resolves once this connection works again; rejects when the sign-in failed or took too long. */
+  const waitForSignIn = (checkedBefore) => new Promise((resolve, reject) => {
+    const deadline = Date.now() + 10 * 60 * 1000;
+    let timer = null;
+    let stopResult = () => {};
+    const stop = () => { clearInterval(timer); stopResult(); };
+    stopWaitingRef.current = () => { stop(); reject(new Error(CANCELLED)); };
+    stopResult = onOAuthResult('mcp', (outcome) => {
+      if (outcome.status === 'connected' && outcome.connectionId !== connectionId) return;
+      stop();
+      if (outcome.status === 'connected') resolve();
+      else reject(new Error(outcome.message));
+    });
+    // Covers a sign-in window in another browser
+    timer = setInterval(async () => {
+      if (Date.now() > deadline) {
+        stop();
+        reject(new Error('The sign-in was not finished in time. Please try again.'));
+        return;
+      }
+      const current = (await fetchConnections()).find((item) => item.connection_id === connectionId);
+      if (current?.health?.status === 'healthy' && current.health.checked_at !== checkedBefore) {
+        stop();
+        resolve();
+      }
+    }, 3000);
+  });
 
   const handleReconnect = async () => {
     if (isEditableSecret && !credential.trim()) {
@@ -47,13 +82,14 @@ export default function McpReconnectModal({
         // Re-initiate OAuth flow for expired credentials
         const result = await startOAuth({
           name: connection.name,
-          endpoint: connection.endpoint,
-          template_ref: connection.template_ref || undefined,
+          reconnect: { connection_id: connectionId, version },
         });
-        if (result?.authorization_url) {
-          window.open(result.authorization_url, 'mcp_oauth_reconnect', 'width=600,height=700');
-          setSuccessMessage('OAuth authorization opened. Complete approval in the authorization window.');
-        }
+        if (!result?.authorization_url) throw new Error('The provider did not give a sign-in address.');
+        window.open(result.authorization_url, 'mcp_oauth_reconnect', 'width=600,height=700');
+        setProgressMessage('Finish signing in in the window that opened.');
+        await waitForSignIn(connection.health?.checked_at);
+        await fetchConnections();
+        setSuccessMessage('Signed in again. The connection works.');
       } else {
         // Re-validate connection with no auth
         await validateConnection(connectionId, version);
@@ -67,9 +103,11 @@ export default function McpReconnectModal({
         onClose();
       }, 1500);
     } catch (err) {
+      if (err?.message === CANCELLED) return; // the window was closed
       console.error('Reconnect failed:', err);
       setError(err?.message || 'Failed to reconnect MCP server.');
     } finally {
+      setProgressMessage('');
       setIsSubmitting(false);
     }
   };
@@ -113,6 +151,13 @@ export default function McpReconnectModal({
             <div className="p-4 rounded-2xl bg-green-50 border border-green-200 text-green-800 text-xs font-medium flex items-start gap-3">
               <CheckCircle2 size={16} className="text-green-600 shrink-0 mt-0.5" />
               <div className="flex-1 leading-relaxed">{successMessage}</div>
+            </div>
+          )}
+
+          {progressMessage && (
+            <div role="status" className="p-4 rounded-2xl bg-surface-muted border border-border text-text-primary text-xs font-medium flex items-start gap-3">
+              <Loader2 size={16} className="shrink-0 mt-0.5 animate-spin" />
+              <div className="flex-1 leading-relaxed">{progressMessage}</div>
             </div>
           )}
 
@@ -184,7 +229,7 @@ export default function McpReconnectModal({
           <Button
             variant="secondary"
             onClick={onClose}
-            disabled={isSubmitting}
+            disabled={isSubmitting && !progressMessage}
             className="text-xs font-bold rounded-xl bg-surface"
           >
             Cancel
