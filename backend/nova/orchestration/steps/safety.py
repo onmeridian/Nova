@@ -150,7 +150,7 @@ STRICT FACT PRESERVATION DIRECTIVES:
     safety_res = OutputSafetyEngine.evaluate(
         query=state.get("query", ""),
         output=output,
-        grounding_context=f"{state.get('query', '')}\n{state.get('conversation_history', '')}",
+        grounding_context=f"{state.get('query', '')}\n{state.get('conversation_history', '')}\n{state.get('attachment_context') or ''}",
     )
 
     if safety_res.get("blocked"):

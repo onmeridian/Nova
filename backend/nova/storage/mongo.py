@@ -101,6 +101,11 @@ async def connect_to_mongo():
             [("updated_at", -1)],
             name="ix_chats_updated_at",
         )
+        await ensure_index(
+            db["chat_messages"],
+            [("user_id", 1), ("chat_id", 1), ("seq", 1)],
+            name="ix_chat_messages_chat",
+        )
         logger.info(f"Connected to MongoDB Atlas — database: {settings.MONGODB_NAME}")
     except Exception as e:
         logger.critical(f"Failed to connect to MongoDB: {e}", exc_info=True)

@@ -25,7 +25,10 @@ import Button from '../components/Button';
 import Badge from '../components/Badge';
 import CollaborationTimeline from '../components/CollaborationTimeline';
 import LiveMissionTrace from '../components/LiveMissionTrace';
-import { applyLiveTraceEvent, initialLiveTrace, finalizeLiveTrace, completedCrewRoles } from '../utils/liveTraceModel';
+import {
+  applyLiveTraceEvent, applyMissionEvent, completedCrewRoles, crewRoleStatus, finalizeLiveTrace,
+  initialLiveTrace, initialMission, runFromHistory, traceLogLine,
+} from '../utils/liveTraceModel';
 import MarkdownMessage from '../components/MarkdownMessage';
 import ModelPicker from '../features/models/ModelPicker';
 import useModelChoice from '../features/models/useModelChoice';
@@ -189,10 +192,17 @@ export default function Chat({ forcedAgentId = null }) {
       setUploadedFiles([]);
       setUploadError(null);
       setAgentChatId(null);
+      setLiveMission(null);
+      setLiveTrace(null);
+      followedTraceRef.current = null;
       let current = true;
       loadChatHistory(activeAgent.id)
         .then((data) => {
           if (!current) return;
+          const lastRun = runFromHistory(data?.messages);
+          // A run started meanwhile is newer than the saved one
+          setLiveMission((prev) => prev || lastRun?.mission || null);
+          setLiveTrace((prev) => prev || lastRun?.trace || null);
           if (data?.threadId) setThreadId(data.threadId);
           if (data?.chatId) setAgentChatId(data.chatId);
           setCumulativeTokens(data?.totalTokens || 0);
@@ -532,6 +542,77 @@ export default function Chat({ forcedAgentId = null }) {
     }
   };
 
+  // Events of a run reach the page only while this page still shows that run.
+  const followedTraceRef = useRef(null);
+  const followedStepsRef = useRef(false);
+
+  const logSteps = (agentId, steps) => steps.forEach((step, index) => {
+    const line = traceLogLine({ event: 'crew_step_complete', role: step?.role });
+    addActivity(agentId, { id: `${Date.now()}-${index}`, ...line, timestamp: new Date().toISOString() });
+  });
+
+  /** Show a run live: workflow, step list and log. Returns the socket, or null when it can't connect. */
+  const followRun = async (traceId, agentId) => {
+    followedTraceRef.current = traceId;
+    followedStepsRef.current = false;
+    try {
+      const url = await getTraceWebSocketUrl(traceId);
+      const traceWs = await new Promise((resolve, reject) => {
+        const ws = new WebSocket(url);
+        const timer = setTimeout(() => {
+          try {
+            ws.close();
+          } catch (_) {}
+          reject(new Error('trace_ws_timeout'));
+        }, 8000);
+        ws.onopen = () => {
+          clearTimeout(timer);
+          try {
+            ws.send('ping');
+          } catch (_) {}
+          resolve(ws);
+        };
+        ws.onerror = () => {
+          clearTimeout(timer);
+          reject(new Error('trace_ws_error'));
+        };
+      });
+      let count = 0;
+      traceWs.onmessage = (ev) => {
+        let d;
+        try {
+          d = JSON.parse(ev.data);
+        } catch {
+          return;
+        }
+        if (!d?.event || followedTraceRef.current !== traceId) return;
+        if (d.event === 'crew_step_start') followedStepsRef.current = true;
+        setLiveTrace((prev) => applyLiveTraceEvent(prev, d));
+        setLiveMission((prev) => applyMissionEvent(prev, d));
+        const line = traceLogLine(d);
+        count += 1;
+        if (line) addActivity(agentId, { id: `${traceId}-${Date.now()}-${count}`, ...line, timestamp: new Date().toISOString() });
+      };
+      return traceWs;
+    } catch (wsErr) {
+      console.warn('Live crew trace unavailable:', wsErr?.message || wsErr);
+      return null;
+    }
+  };
+
+  /** The run answered: waiting (for an approval), done or failed. A waiting or failed step stays marked. */
+  const stopFollowing = (traceWs, phase) => {
+    followedTraceRef.current = null;
+    try {
+      if (traceWs && traceWs.readyState === WebSocket.OPEN) traceWs.close();
+    } catch (_) {}
+    setLiveMission((prev) => prev && {
+      ...prev, phase, pipelinePhase: null, pipelineLabel: '', sidebarHighlight: null,
+      activeRole: phase === 'done' ? null : prev.activeRole,
+    });
+    setLiveTrace((prev) => (prev ? finalizeLiveTrace(prev) : prev));
+  };
+
   const executeUserTurn = async (rawText, filesForThisMessage = [], options = {}) => {
     if (!rawText?.trim() || !activeAgent || isProcessing) return;
     const userText = rawText.trim();
@@ -575,8 +656,6 @@ export default function Chat({ forcedAgentId = null }) {
         ]
       : [
           { text: 'Analyzing instruction...', delay: 200 },
-          { text: 'Planning workflow...', delay: 800 },
-          { text: 'Executing sub-tasks...', delay: 1800 },
         ];
 
     stages.forEach((stage, i) => {
@@ -587,142 +666,11 @@ export default function Chat({ forcedAgentId = null }) {
     });
 
     const traceId = `trace_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
-    let traceWs = null;
+    let endPhase = 'done';
 
-    setLiveMission({
-      phase: 'running',
-      activeRole: null,
-      completedRoles: [],
-      handoff: null,
-      taskPreview: '',
-      planSteps: 0,
-      pipelinePhase: null,
-      pipelineLabel: '',
-      sidebarHighlight: null,
-    });
+    setLiveMission(initialMission());
     setLiveTrace({ ...initialLiveTrace(), runPhase: 'running' });
-
-    try {
-      const url = await getTraceWebSocketUrl(traceId);
-      traceWs = await new Promise((resolve, reject) => {
-        const ws = new WebSocket(url);
-        const timer = setTimeout(() => {
-          try {
-            ws.close();
-          } catch (_) {}
-          reject(new Error('trace_ws_timeout'));
-        }, 8000);
-        ws.onopen = () => {
-          clearTimeout(timer);
-          try {
-            ws.send('ping');
-          } catch (_) {}
-          resolve(ws);
-        };
-        ws.onerror = () => {
-          clearTimeout(timer);
-          reject(new Error('trace_ws_error'));
-        };
-      });
-
-      traceWs.onmessage = (ev) => {
-        let d;
-        try {
-          d = JSON.parse(ev.data);
-        } catch {
-          return;
-        }
-        if (!d?.event) return;
-        setLiveTrace((prev) => applyLiveTraceEvent(prev, d));
-        setLiveMission((prev) => {
-          const base = { ...(prev || {}), phase: 'running' };
-          switch (d.event) {
-            case 'planning_start':
-              return {
-                ...base,
-                pipelinePhase: 'planning',
-                pipelineLabel: d.label || 'Architecting flight plan…',
-                activeRole: null,
-                sidebarHighlight: null,
-              };
-            case 'planning_complete':
-              return {
-                ...base,
-                pipelinePhase: 'planning_done',
-                pipelineLabel: d.label || '',
-                planSteps: Number(d.step_count) || base.planSteps || 0,
-              };
-            case 'planning_failed':
-              return {
-                ...base,
-                pipelinePhase: 'planning_done',
-                pipelineLabel: d.label || 'Planning encountered an issue',
-              };
-            case 'compiling_start':
-              return {
-                ...base,
-                pipelinePhase: 'compiling',
-                pipelineLabel: d.label || 'Compiling execution protocol…',
-                activeRole: null,
-              };
-            case 'compiling_complete':
-              return {
-                ...base,
-                pipelinePhase: 'compiling_done',
-                pipelineLabel: d.label || '',
-              };
-            case 'validating_start':
-              return {
-                ...base,
-                pipelinePhase: 'validating',
-                pipelineLabel: d.label || 'Quality audit…',
-                activeRole: null,
-                sidebarHighlight: '_audit',
-              };
-            case 'validating_complete':
-              return {
-                ...base,
-                pipelinePhase: 'validating_done',
-                sidebarHighlight: null,
-              };
-            case 'mission_start':
-              return {
-                ...base,
-                planSteps: Number(d.plan_steps) || 0,
-                pipelinePhase: null,
-                pipelineLabel: '',
-              };
-            case 'crew_step_start':
-              return {
-                ...base,
-                phase: 'running',
-                pipelinePhase: null,
-                activeRole: d.role,
-                taskPreview: d.task_preview || '',
-                sidebarHighlight: d.role,
-              };
-            case 'crew_handoff':
-              return {
-                ...base,
-                handoff: { from: d.from_role, to: d.to_role, at: Date.now() },
-                activeRole: d.to_role,
-                sidebarHighlight: d.to_role,
-              };
-            case 'crew_step_complete': {
-              const cr = [...(base.completedRoles || [])];
-              if (d.role && !cr.includes(d.role)) cr.push(d.role);
-              return { ...base, completedRoles: cr, activeRole: null, sidebarHighlight: null };
-            }
-            case 'mission_complete':
-              return { ...base, phase: 'done', activeRole: null, sidebarHighlight: null };
-            default:
-              return prev;
-          }
-        });
-      };
-    } catch (wsErr) {
-      console.warn('Live crew trace unavailable:', wsErr?.message || wsErr);
-    }
+    const traceWs = await followRun(traceId, activeAgent.id);
 
     try {
       const history = buildHistory(options?.overrideMessages);
@@ -748,6 +696,7 @@ export default function Chat({ forcedAgentId = null }) {
       // The HTTP response can arrive before the last WebSocket events.
       const steps = result.collaboration?.steps;
       if (Array.isArray(steps)) {
+        if (!followedStepsRef.current) logSteps(activeAgent.id, steps);
         setLiveMission(prev => prev && ({
           ...prev,
           completedRoles: completedCrewRoles(crewRoles, prev.completedRoles, steps),
@@ -764,6 +713,7 @@ export default function Chat({ forcedAgentId = null }) {
       }
 
       if (result.hitl_pending) {
+        endPhase = 'waiting';
         const apiSteps = Array.isArray(result.flight_plan_steps) ? result.flight_plan_steps : [];
         setLiveTrace((prev) => ({
           ...(prev || { ...initialLiveTrace(), runPhase: 'running' }),
@@ -823,6 +773,7 @@ export default function Chat({ forcedAgentId = null }) {
       });
       return result;
     } catch (err) {
+      endPhase = 'failed';
       if (err?.name === 'AbortError' || activeAbortRef.current?.signal?.aborted) {
         let cancelRes = null;
         if (activeCancelPromiseRef.current) {
@@ -863,13 +814,7 @@ export default function Chat({ forcedAgentId = null }) {
       activeTraceIdRef.current = null;
       activeTraceWsRef.current = null;
       activeCancelPromiseRef.current = null;
-      try {
-        if (traceWs && traceWs.readyState === WebSocket.OPEN) traceWs.close();
-      } catch (_) {}
-      setLiveMission((prev) =>
-        prev && prev.phase !== 'idle' ? { ...prev, phase: 'done', activeRole: null, sidebarHighlight: null } : prev
-      );
-      setLiveTrace((prev) => (prev ? finalizeLiveTrace(prev) : prev));
+      stopFollowing(traceWs, endPhase);
       setIsProcessing(false);
     }
   };
@@ -961,21 +906,33 @@ export default function Chat({ forcedAgentId = null }) {
       timestamp: new Date().toISOString(),
     });
 
+    let traceWs = null;
+    let endPhase = 'failed';
     try {
       // A previous attempt may have recorded the approval but failed to resume;
       // re-submitting would 409, so only submit when still undecided.
       let alreadyApproved = false;
+      let traceId = null;
       try {
         const current = await apiGetToolExecution(executionId);
         alreadyApproved = String(current?.approval?.status || '').toLowerCase() === 'approved';
+        traceId = current?.trace_id || null;
       } catch (_) { /* fall through to a normal approval submit */ }
       if (!alreadyApproved) {
         await apiSubmitToolApproval(executionId, 'approved');
       }
+      // The approved step runs first, then the rest of the plan
+      setLiveMission((prev) => ({ ...(prev || initialMission()), phase: 'running' }));
+      if (traceId) traceWs = await followRun(traceId, activeAgent.id);
       const resumed = await apiResumeToolExecution(executionId);
       const failure = failedToolResult(resumed);
       if (failure) throw new Error(failure);
       const nextPendingId = resumed.data?.hitl_pending ? (resumed.data?.tool_execution_id || null) : null;
+      endPhase = nextPendingId ? 'waiting' : 'done';
+      setLiveMission((prev) => prev && ({
+        ...prev,
+        completedRoles: [...new Set([...prev.completedRoles, ...(resumed.approved_role ? [resumed.approved_role] : [])])],
+      }));
 
       const responseText =
         resumed.response ||
@@ -1017,6 +974,7 @@ export default function Chat({ forcedAgentId = null }) {
       });
       throw err;
     } finally {
+      stopFollowing(traceWs, endPhase);
       setIsProcessing(false);
     }
   };
@@ -1033,6 +991,7 @@ export default function Chat({ forcedAgentId = null }) {
 
     try {
       await apiSubmitToolApproval(executionId, 'rejected', reason);
+      stopFollowing(null, 'failed');
 
       addMessage(activeAgent.id, {
         id: Date.now() + 100,
@@ -1594,9 +1553,7 @@ export default function Chat({ forcedAgentId = null }) {
               </button>
 
               {crewRoles.map((sub, i) => {
-                const pipelineBlocksCrew = ['planning', 'compiling', 'validating'].includes(liveMission?.pipelinePhase);
-                const execBusy = liveMission?.phase === 'running' && !pipelineBlocksCrew;
-                const roleLive = execBusy && liveMission?.activeRole === sub.role;
+                const roleLive = crewRoleStatus(liveMission, sub.role) === 'running';
                 const isActive = activeTab === sub.role;
                 return (
                   <button

@@ -44,6 +44,8 @@ async def calculate_user_storage(user_id: str) -> int:
             # A more accurate way in MongoDB is Object.bsonsize(doc), but via Motor:
             chat_str = json.dumps(chat, default=str)
             total_bytes += len(chat_str.encode('utf-8'))
+        async for item in db["chat_messages"].find({"user_id": str(user_oid)}, {"message": 1}):
+            total_bytes += len(json.dumps(item["message"], default=str).encode('utf-8'))
     except Exception as e:
         logger.error(f"Error summing chat sizes for storage sync: {e}")
 

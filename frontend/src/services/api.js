@@ -20,3 +20,4 @@ export * from './agents.api';
 export * from './chats.api';
 export * from './arena.api';
 export * from './mcp.api';
+export * from './dashboard.api';

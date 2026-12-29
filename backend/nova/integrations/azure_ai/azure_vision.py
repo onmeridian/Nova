@@ -148,5 +148,5 @@ class AzureVisionService:
                 "description": "This scene could not be analysed.",
                 "tags": [], "objects": [], "brands": [], "text_in_frame": [],
             } if isinstance(result, BaseException) else result
-            for result, (_, timestamp) in zip(results, frames)
+            for result, (_, timestamp) in zip(results, frames, strict=True)
         ]

@@ -8,6 +8,7 @@ from typing import Any, Optional
 
 from fastapi import HTTPException, status
 
+from nova.storage import chat_messages
 from nova.storage.mongo import get_db
 
 DEFAULT_HUNG_RUN_THRESHOLD_SECONDS = max(
@@ -197,6 +198,7 @@ async def get_dashboard_summary(
         .sort("updated_at", -1)
         .to_list(length=bounded_limit)
     )
+    message_counts = await chat_messages.counts(db, raw_chats, uid)
 
     # 3. Active, waiting-for-input, and failed runs owned by user
     raw_runs = await (
@@ -356,7 +358,7 @@ async def get_dashboard_summary(
             "agent_name": agent_names.get(str(chat["agent_id"]), str(chat["agent_id"]))
             if chat.get("agent_id")
             else None,
-            "message_count": len(chat.get("messages") or []),
+            "message_count": message_counts[str(chat["_id"])],
             "updated_at": _iso(chat.get("updated_at") or chat.get("created_at")),
         }
         for chat in raw_chats

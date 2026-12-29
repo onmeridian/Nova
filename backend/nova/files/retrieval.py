@@ -1,6 +1,7 @@
 """Select evidence from already authorized, normalized documents."""
 import asyncio
 import logging
+import os
 import re
 from collections import Counter
 from math import log
@@ -10,13 +11,23 @@ from azure.core.exceptions import AzureError
 from nova.files.indexer import DocumentIndex
 from nova.files.normalizer import IngestionRejected, InputNormalizer
 from nova.files.store import read_original, read_pages
+from nova.llm.settings import get_llm_provider
 
 logger = logging.getLogger(__name__)
+# Characters of document text per question. Hosted models read long documents whole; a local model's
+# window (OLLAMA_NUM_CTX) is small, and so may be the window of a person's own compatible endpoint.
 CONTEXT_LIMIT = 16_000
+HOSTED_CONTEXT_LIMIT = max(CONTEXT_LIMIT, int(os.getenv("NOVA_DOCUMENT_CONTEXT_CHARS", "60000")))
+_HOSTED = {"azure_openai", "openai", "anthropic"}
 _PAGE = re.compile(r"\bpage\s*#?\s*(\d{1,6})\b", re.I)
 _OVERVIEW = re.compile(r"\b(summary|summari[sz]e|overview|outline|analyze attached document)\b", re.I)
 _END = re.compile(r"\b((last|final) (page|line|section|paragraph|row|chapter)|ending|conclusion|end of)\b", re.I)
 _START = re.compile(r"\b(first (page|line|section|paragraph|row|chapter)|opening|beginning|introduction)\b", re.I)
+
+
+def context_limit():
+    """How much document text the model of this request can take."""
+    return HOSTED_CONTEXT_LIMIT if get_llm_provider() in _HOSTED else CONTEXT_LIMIT
 
 
 async def _expand(record, user_id):
@@ -157,7 +168,7 @@ async def document_context_with_sources(query, attachments, user_id, knowledge_i
     for doc in documents:
         source = "Agent knowledge" if doc["file_id"] in knowledge_set else "Chat attachment"
         shells.append({**doc, "text": f"[{source}]\n", "truncated": True})
-    remaining = CONTEXT_LIMIT - len(InputNormalizer.render_attachment_block(shells))
+    remaining = context_limit() - len(InputNormalizer.render_attachment_block(shells))
     if remaining < 100 * len(documents):
         raise IngestionRejected("Too many documents for the available context", code="context_limit")
     sources_by_index: dict[int, dict] = {}

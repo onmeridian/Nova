@@ -1,7 +1,7 @@
 {
   "shared": {
     "backend": [
-      "backend/requirements.txt",
+      "backend/requirements.txt", "backend/requirements.in",
       "backend/main.py",
       "backend/nova/__init__.py",
       "backend/nova/settings.py",

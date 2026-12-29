@@ -1,4 +1,6 @@
 import React, { useEffect, useRef } from 'react';
+import { completedCrewRoles, crewRoleStatus } from '../utils/liveTraceModel';
+import { uniqueTools } from '../utils/toolList';
 import { Check, Loader2, Sparkles, MessageSquare, FileCheck2, Wrench, ChevronRight, Users } from 'lucide-react';
 
 const STATUS = {
@@ -21,6 +23,17 @@ const STATUS = {
     node: 'border-border bg-surface text-text-muted',
   },
 };
+
+Object.assign(STATUS, {
+  waiting: { ...STATUS.running, label: 'Waiting for you' },
+  skipped: { ...STATUS.queued, label: 'Not needed' },
+  failed: {
+    label: 'Stopped',
+    badge: 'border-red-200 bg-red-50 text-red-700',
+    card: 'border-red-200',
+    node: 'border-red-500 bg-red-50 text-red-700',
+  },
+});
 
 const CSS = `
   .flow-link { position: relative; width: 2px; background: var(--color-border); overflow: hidden; }
@@ -75,7 +88,7 @@ export default function CollaborationFlowCanvas({
     liveMission?.pipelinePhase
   );
   const phase = liveMission?.phase;
-  const completed = new Set(liveMission?.completedRoles || []);
+  const completed = new Set(completedCrewRoles(crewRoles, liveMission?.completedRoles || []));
   const activeRole = liveMission?.activeRole;
   const highlight = liveMission?.sidebarHighlight;
   const totalCrew = crewRoles.length;
@@ -90,17 +103,9 @@ export default function CollaborationFlowCanvas({
 
   function overviewStatus() {
     if (phase === 'done') return 'complete';
-    if (highlight === '_audit') return 'running';
-    if (pipelineBlocksCrew && phase === 'running') return 'running';
-    if (completed.size > 0 && totalCrew > 0) return 'complete';
-    if (phase === 'running' && !pipelineBlocksCrew && !activeRole && completed.size === 0)
-      return 'running';
-    return 'queued';
-  }
-
-  function crewStatus(role) {
-    if (completed.has(role)) return 'complete';
-    if (!pipelineBlocksCrew && phase === 'running' && activeRole === role) return 'running';
+    if (phase === 'failed' || phase === 'waiting') return activeRole || completed.size > 0 ? 'complete' : phase;
+    // It plans, picks the next step and checks the answer whenever no specialist is at work
+    if (phase === 'running') return activeRole && !pipelineBlocksCrew ? 'complete' : 'running';
     return 'queued';
   }
 
@@ -133,8 +138,8 @@ export default function CollaborationFlowCanvas({
       title: r.role,
       kind: `Step ${i + 1} of ${totalCrew}`,
       description: r.goal,
-      tools: r.assigned_tools || r.tools || [],
-      status: crewStatus(r.role),
+      tools: uniqueTools(r.assigned_tools || r.tools),
+      status: crewRoleStatus(liveMission, r.role),
     })),
   ];
 
@@ -161,7 +166,11 @@ export default function CollaborationFlowCanvas({
                 ? 'Complete'
                 : phase === 'running'
                   ? liveMission?.pipelineLabel || (activeRole ? `${activeRole} is working` : 'Orchestrating')
-                  : 'Select a stage to open its conversation'}
+                  : phase === 'waiting'
+                    ? 'Waiting for your approval in the chat'
+                    : phase === 'failed'
+                      ? 'The run stopped before it finished'
+                      : 'Select a stage to open its conversation'}
             </p>
           </div>
           <span className="font-mono text-xs tabular-nums text-text-secondary">

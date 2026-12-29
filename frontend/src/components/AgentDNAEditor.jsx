@@ -9,6 +9,7 @@ import Badge from './Badge';
 import Button from './Button';
 import { useMcp } from '../context/McpContext';
 import { withoutDuplicateNames } from '../utils/fileNames';
+import { toolId as idOfTool, uniqueTools } from '../utils/toolList';
 import { apiUploadFile, apiDeleteAgentFile, apiGetAgentFile } from '../services/api';
 
 /** Helper to persist agent files in localStorage */
@@ -56,7 +57,7 @@ const extractToolMeta = (tool) => {
       serverName: 'Native',
     };
   }
-  const id = tool?.capability_id || tool?.id || tool?.name || '';
+  const id = idOfTool(tool);
   const rawName = tool?.name || id;
   const version = tool?.version || tool?.spec?.version || '1.0.0';
   const displayName = tool?.display_name || tool?.spec?.builder_metadata?.display_name || tool?.spec?.display_name || tool?.name || id.replace(/_/g, ' ');
@@ -276,12 +277,7 @@ export default function AgentDNAEditor({
   };
 
   const parsedTools = useMemo(() => {
-    const catalogList = (builderTools || []).map(extractToolMeta);
-    const catalogIds = new Set(catalogList.map(t => t.id));
-    const metadataList = (config?.tool_metadata || [])
-      .map(extractToolMeta)
-      .filter(t => t.id && !catalogIds.has(t.id));
-    return [...catalogList, ...metadataList];
+    return uniqueTools([...(builderTools || []), ...(config?.tool_metadata || [])]).map(extractToolMeta);
   }, [builderTools, config?.tool_metadata]);
 
   const toolLookupMap = useMemo(() => {
@@ -724,7 +720,7 @@ export default function AgentDNAEditor({
                       </div>
                     ) : (
                       <div className="flex flex-wrap gap-2">
-                        {(config.tools || []).map(toolItem => {
+                        {uniqueTools(config.tools, canonicalizeToolId).map(toolItem => {
                           const toolId = canonicalizeToolId(toolItem);
                           const meta = toolLookupMap.get(toolId) || extractToolMeta(toolId);
                           const assignedRoles = (config.crew_roles || []).filter(role => 
@@ -1039,7 +1035,7 @@ export default function AgentDNAEditor({
                     <div className="space-y-2 pt-1">
                       <label className="text-[11px] font-semibold text-text-secondary">Assigned Permissions & Tools</label>
                       <div className="flex flex-wrap gap-1.5">
-                        {(config.tools || []).map(toolItem => {
+                        {uniqueTools(config.tools, canonicalizeToolId).map(toolItem => {
                           const toolId = canonicalizeToolId(toolItem);
                           const isAssigned = (sub.assigned_tools || []).map(canonicalizeToolId).includes(toolId);
                           const meta = toolLookupMap.get(toolId) || extractToolMeta(toolId);

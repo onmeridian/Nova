@@ -10,6 +10,7 @@ from nova.tools.governance.tool_execution_store import (
     ToolExecutionStore,
     ToolExecutionStoreError,
 )
+from nova.agents.runtime.service import _build_collaboration_payload
 from nova.auth.dependencies import get_current_user
 from nova.tools.schemas import ApprovalDecisionRequest
 from nova.tools.schemas import ExecutionContext, ToolExecutionStatus, ToolResultStatus
@@ -197,6 +198,8 @@ async def resume_tool_execution(
             "agent_run_id": run_id,
             "thread_id": execution.get("thread_id"),
             "data": resumed,
+            "approved_role": pending_step.get("role") or execution["role"],
+            "collaboration": _build_collaboration_payload(resumed) if resumed.get("step_outputs") else None,
         }
     except (ToolExecutionNotFound, ToolExecutionConflict, ToolExecutionStoreError) as exc:
         raise _error(exc) from exc

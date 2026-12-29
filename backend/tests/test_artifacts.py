@@ -70,7 +70,7 @@ class _FakeCollection:
                 return dict(doc)
         return None
 
-    def find(self, query: dict):
+    def find(self, query: dict, projection=None):
         return _FakeCursor([d for d in self.docs if _matches(d, query)])
 
     async def find_one_and_update(self, query: dict, update: dict, return_document=None):
@@ -110,6 +110,7 @@ def _setup_fake_db(monkeypatch):
         "artifacts": _FakeCollection(),
         "artifact_versions": _FakeCollection(),
         "chats": _FakeCollection(),
+        "chat_messages": _FakeCollection(),
     }
 
     class _FakeDB:

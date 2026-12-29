@@ -29,6 +29,7 @@ from nova.storage.mongo import connect_to_mongo, close_mongo_connection, get_db
 from nova.api.middleware.request_logging import LoggingMiddleware
 from nova.api.middleware.path_fixer import PathFixerMiddleware
 from nova.api.middleware.errors import register_safe_error_handlers
+from nova.api.middleware.security_headers import SecurityHeadersMiddleware
 from nova.observability.logger import get_logger, pipeline_event
 from nova.agents.service import initialize_agent_storage
 from nova.prebuilt_agents.call_audit.service import warmup_azure_stt
@@ -83,6 +84,8 @@ async def lifespan(app: FastAPI):
     stack = AsyncExitStack()
     try:
         validate_security_settings()
+        from nova.auth.rate_limiter import warn_about_proxies
+        warn_about_proxies()
         await connect_to_mongo()
         from nova.security.activity import ensure_activity_indexes
         await ensure_activity_indexes()
@@ -182,6 +185,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.add_middleware(SecurityHeadersMiddleware, https_only=settings.APP_ENV == "production")  # last = outermost
 
 # ── AI Service Routers ──────────────────────────────────────────────
 from nova.api.routes.azure_ai import (

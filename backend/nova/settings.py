@@ -156,7 +156,10 @@ class Settings:
     # Shared state for running several backend copies. Unset: everything stays in-process.
     REDIS_URL: str = os.getenv("REDIS_URL", "").strip()
     # Files every copy must see (page text, SQL databases, outputs): "" (off, local folders), local or blob.
-    NOVA_SHARED_FILES: str = os.getenv("NOVA_SHARED_FILES", "").strip().lower()
+    # Not set: Blob storage when there is one, so page text and SQL databases outlive the container.
+    NOVA_SHARED_FILES: str = os.getenv(
+        "NOVA_SHARED_FILES", "blob" if os.getenv("BLOB_CONNECTION_STRING", "").strip() else ""
+    ).strip().lower()
     NOVA_SHARED_DIR: str = os.getenv("NOVA_SHARED_DIR", "./shared")
     # Document search on a Chroma server (unset: the local Chroma folder, as before).
     CHROMA_HOST: str = os.getenv("CHROMA_HOST", "").strip()

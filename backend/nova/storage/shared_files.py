@@ -1,7 +1,8 @@
 """Files every backend copy must see: page text, SQL agent databases, generated outputs.
 
 NOVA_SHARED_FILES chooses where they live:
-  ""     off (the default): callers keep writing their own local folders, exactly as before.
+  unset  blob when BLOB_CONNECTION_STRING is set, else off.
+  off    (or empty) callers keep writing their own local folders, which a container loses at every deploy.
   local  one folder (NOVA_SHARED_DIR), e.g. two local backends sharing a directory.
   blob   the existing Blob container (BLOB_CONNECTION_STRING, CONTAINER_NAME) under nova-shared/.
 

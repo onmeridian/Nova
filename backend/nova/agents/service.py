@@ -25,6 +25,7 @@ from fastapi import HTTPException, Response, UploadFile
 from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError, PyMongoError, WriteError
 
+from nova.storage import chat_messages
 from nova.storage.mongo import get_db
 from nova.settings import settings
 from nova.storage.usage_counter import increment_hit_count
@@ -626,7 +627,8 @@ def serialize_agent(
         "id": str(agent["_id"]),
         "agent_id": agent["agent_id"],
         "name": agent["name"],
-        "description": agent.get("description", ""),
+        # What the owner typed when creating the agent stands in for a missing description.
+        "description": agent.get("description") or (str(agent.get("user_intent") or "")[:1000] if is_owner else ""),
         "agent_kind": agent["agent_kind"],
         "status": agent.get("status", "active"),
         "visibility": agent.get("visibility", "private"),
@@ -1565,11 +1567,7 @@ async def _append_chat(
     fields = {"updated_at": now}
     if current_model() is not None:
         fields["model_id"] = current_model().id
-    result = await get_db()["chats"].update_one(
-        {"_id": oid, "user_id": user_id},
-        {"$push": {"messages": {"$each": messages}}, "$set": fields},
-    )
-    if result.matched_count == 0:
+    if not await chat_messages.append(get_db(), oid, user_id, messages, fields):
         raise HTTPException(status_code=404, detail="Chat not found")
 
 

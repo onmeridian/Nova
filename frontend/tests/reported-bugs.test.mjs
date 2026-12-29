@@ -19,6 +19,9 @@ const { loadsWithoutAsking } = await import('../src/utils/images.js');
 const { withoutDuplicateNames } = await import('../src/utils/fileNames.js');
 const { findNewConnection } = await import('../src/utils/oauthResult.js');
 const { generateEmbedSnippets } = await import('../src/services/publishing.service.js');
+const { initialMission, applyMissionEvent, crewRoleStatus, traceLogLine, runFromHistory } = await import('../src/utils/liveTraceModel.js');
+const { uniqueTools } = await import('../src/utils/toolList.js');
+const { activityRows } = await import('../src/services/dashboard.api.js');
 const read = (path) => fs.readFileSync(new URL(`../src/${path}`, import.meta.url), 'utf8');
 
 const signIn = () => http.setTokens('access', 'refresh');
@@ -141,4 +144,43 @@ test('#161 the embed code hands the token to Nova only', () => {
 test('#215 one sidebar carries the shared transition name', () => {
   assert.doesNotMatch(read('features/chats/components/ConversationRail.jsx'), /vt-sidebar/);
   assert.match(read('layouts/DashboardLayout.jsx'), /vt-sidebar/);
+});
+
+const after = (...events) => events.reduce(applyMissionEvent, initialMission());
+
+test('#113 the workflow follows the run and ends with it', () => {
+  const working = after({ event: 'mission_start', plan_steps: 2 }, { event: 'crew_step_start', role: 'Writer' });
+  assert.equal(crewRoleStatus(working, 'writer'), 'running');
+  assert.equal(crewRoleStatus(working, 'Checker'), 'queued');
+  assert.equal(crewRoleStatus({ ...working, phase: 'waiting' }, 'Writer'), 'waiting');
+  assert.equal(crewRoleStatus({ ...working, phase: 'failed' }, 'Writer'), 'failed');
+  const finished = { ...applyMissionEvent(working, { event: 'crew_step_complete', role: 'Writer' }), phase: 'done' };
+  assert.equal(crewRoleStatus(finished, 'Writer'), 'complete');
+  assert.equal(crewRoleStatus(finished, 'Checker'), 'skipped', 'nothing stays queued after the run');
+});
+
+test('#113 a reload shows the last run, not a queued one', () => {
+  const run = { sender: 'agent', collaboration: { steps: [{ step: 1, role: 'Writer', task: 'Draft' }] } };
+  assert.equal(crewRoleStatus(runFromHistory([run, { sender: 'user' }]).mission, 'Writer'), 'complete');
+  assert.equal(runFromHistory([{ ...run, hitl_pending: true }]).mission.phase, 'waiting');
+  assert.equal(runFromHistory([{ sender: 'agent' }]), null);
+});
+
+test('#129 the activity log tells what happened', () => {
+  assert.equal(traceLogLine({ event: 'crew_step_start', role: 'Writer', task_preview: 'Draft it' }).text, 'Writer started: Draft it');
+  assert.equal(traceLogLine({ event: 'crew_step_complete', role: 'Writer', ok: false }).status, 'error');
+  assert.equal(traceLogLine({ event: 'heartbeat' }), null);
+});
+
+test('#127 a tool is listed once', () => {
+  const tools = [{ capability_id: 'web_search', version: '2' }, { capability_id: 'web_search', version: '1' }, { tool_id: 'web_search' }, 'send_email', {}];
+  assert.deepEqual(uniqueTools(tools), [tools[0], 'send_email']);
+});
+
+test('#128 the overview lists each run once, those that need the person first', () => {
+  const rows = activityRows({ recent_activity: {
+    runs_in_progress: [{ run_id: 'a' }, { run_id: 'b' }], waiting_for_input: [{ run_id: 'b' }],
+  } });
+  assert.deepEqual(rows.map((row) => [row.run_id, row.status]), [['b', 'Needs your approval'], ['a', 'Running']]);
+  assert.deepEqual(activityRows(null), []);
 });
