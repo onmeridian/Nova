@@ -115,6 +115,8 @@ def main() -> int:
     parser.add_argument("--all", action="store_true", help="run every check")
     parser.add_argument("--hook", action="store_true", help="called by git, which describes the push on stdin")
     args = parser.parse_args()
+    # Windows consoles may not print the symbols in test reports.
+    sys.stdout.reconfigure(errors="replace")
 
     if args.hook:
         refs = sys.stdin.read()
@@ -147,7 +149,9 @@ def main() -> int:
             sides.append(pool.submit(backend_checks, result["backend"], base))
         if result["frontend_changed"]:
             sides.append(pool.submit(frontend_checks, result["frontend"]))
-        ok = all(side.result() for side in sides) and ok
+        # Collect every result first, so a failure on one side never hides the other's.
+        outcomes = [side.result() for side in sides]
+        ok = all(outcomes) and ok
 
     print("Preflight passed." if ok else "Preflight failed. Fix the FAIL lines above.")
     if args.hook and not ok:
