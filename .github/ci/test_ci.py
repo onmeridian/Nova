@@ -4,6 +4,8 @@ import json
 import unittest
 
 from lint_changed import added_lines
+from preflight import NONE, git, may_skip, push_problem
+from sanity import find_problems
 from select_modules import ROOT, SIDES, load_map, select, test_files, test_patterns
 
 CONFIG = load_map()
@@ -77,6 +79,32 @@ class LintTests(unittest.TestCase):
     def test_added_lines(self):
         diff = "--- a/x.py\n+++ b/x.py\n@@ -1 +1,2 @@\n+a\n+b\n@@ -9,2 +10,0 @@\n-c\n@@ -20 +20 @@\n+d\n"
         self.assertEqual(added_lines(diff), {"x.py": {1, 2, 20}})
+
+
+class SanityTests(unittest.TestCase):
+    def test_private_files_are_refused_but_examples_are_not(self):
+        bad = [".env", "backend/.env", "backend/.env.local", "a/cert.pem"]
+        good = ["backend/.env.example", "backend/nova/settings.py", "src/env.js"]
+        self.assertEqual([p.split(":")[0] for p in find_problems(bad + good, {}, {})], bad)
+
+    def test_conflict_text_and_new_keys_are_refused(self):
+        key = "ghp_" + "a" * 36
+        found = find_problems([], {"README.md": "ok\n" + "<" * 7 + " HEAD\n", "a.py": f"x\n{key}\n"}, {"a.py": {2}})
+        self.assertEqual(found, ["README.md:2: merge-conflict text", "a.py:2: looks like a real key"])
+
+    def test_old_lines_and_made_up_keys_in_tests_are_allowed(self):
+        key = "ghp_" + "a" * 36
+        self.assertEqual(find_problems([], {"a.py": key, "backend/tests/t.py": key}, {"backend/tests/t.py": {1}}), [])
+
+
+class PreflightTests(unittest.TestCase):
+    def test_a_branch_that_is_not_checked_out_is_refused(self):
+        problem = push_problem(f"refs/heads/other {'1' * 40} refs/heads/other {NONE}\n", git("rev-parse", "HEAD"))
+        self.assertIn("refs/heads/other is not what you have checked out", problem)
+
+    def test_only_uday_and_vinay_may_skip(self):
+        self.assertTrue(may_skip("uday-8898") and may_skip("VinaySaraswat2001"))
+        self.assertFalse(may_skip("omicronian42") or may_skip(""))
 
 
 if __name__ == "__main__":

@@ -216,6 +216,27 @@ branch would run:
 python .github/ci/select_modules.py --base origin/main
 ```
 
+## Checks before every push
+
+`git push` first runs the same checks on your machine, and stops if any of them fails. It
+also stops for uncommitted changes, private files such as `.env`, keys and merge-conflict
+text. `npm install` in `frontend/` turns this on. To turn it on by hand:
+
+```powershell
+git config core.hooksPath .githooks
+```
+
+It needs the backend packages in `backend/.venv` and the frontend packages installed, as in
+[Quick start](#quick-start). To use a Python environment kept somewhere else, set
+`NOVA_PYTHON` to its Python. To run the checks without pushing:
+
+```powershell
+python .github/ci/preflight.py
+```
+
+Only `uday-8898` and `vinaysaraswat2001` (their git `user.name`) may skip it, with
+`git -c nova.skip=true push`. GitHub still runs its own checks on the pull request.
+
 ## Documentation
 
 | Guide | What it covers |
