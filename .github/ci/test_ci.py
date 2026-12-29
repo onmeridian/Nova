@@ -17,13 +17,21 @@ def names(changed, side):
 class SelectTests(unittest.TestCase):
     def test_nova_code_change_runs_only_nova_code(self):
         self.assertEqual(names(["backend/nova/code/driver/git_ops.py"], "backend"), {"Nova Code"})
-        self.assertEqual(names(["backend/nova/code/driver/git_ops.py"], "frontend"), set())
         self.assertEqual(names(["frontend/src/features/code/CodeApp.jsx"], "frontend"), {"Nova Code"})
         self.assertEqual(names(["frontend/src/features/code/CodeApp.jsx"], "backend"), set())
 
     def test_agent_builder_change_runs_only_agent_builder(self):
         self.assertEqual(names(["backend/nova/agents/builder/blueprint.py"], "backend"), {"Agent Builder"})
         self.assertEqual(names(["frontend/src/pages/AgentBuilder.jsx"], "frontend"), {"Agent Builder"})
+
+    def test_a_backend_change_also_runs_its_modules_frontend_checks(self):
+        result = select(["backend/nova/code/driver/git_ops.py"], CONFIG)
+        self.assertEqual({job["module"] for job in result["frontend"]}, {"Nova Code"})
+        self.assertTrue(result["frontend_changed"])
+
+    def test_a_frontend_change_skips_the_backend(self):
+        result = select(["frontend/src/features/code/CodeApp.jsx"], CONFIG)
+        self.assertEqual((result["backend"], result["backend_changed"]), ([], False))
 
     def test_two_changed_modules_both_run(self):
         changed = ["backend/nova/code/agent.py", "backend/nova/artifacts/service.py"]
@@ -32,10 +40,10 @@ class SelectTests(unittest.TestCase):
     def test_a_changed_test_runs_its_module(self):
         self.assertEqual(names(["backend/tests/test_artifacts.py"], "backend"), {"Artifacts and Dashboard"})
 
-    def test_shared_and_unclaimed_files_run_every_module_on_that_side(self):
+    def test_shared_and_unclaimed_files_run_every_module(self):
         for path in ("backend/nova/settings.py", "backend/nova/storage/blob.py", "backend/nova/brand_new/x.py"):
             self.assertEqual(names([path], "backend"), EVERY["backend"], path)
-            self.assertEqual(names([path], "frontend"), set(), path)
+            self.assertEqual(names([path], "frontend"), EVERY["frontend"], path)
         self.assertEqual(names(["frontend/src/components/Button.jsx"], "frontend"), EVERY["frontend"])
 
     def test_a_ci_change_and_an_unknown_base_run_everything(self):

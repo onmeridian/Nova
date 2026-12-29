@@ -202,10 +202,10 @@ runs only what the change needs:
 
 | You changed | What runs |
 | --- | --- |
-| One module, for example Nova Code or Agent Builder | that module's tests |
+| One module, for example Nova Code or Agent Builder | that module's tests; a backend change runs its frontend tests too |
 | Any backend file | also ruff on the changed lines, the layer rules and the smoke test |
-| Any frontend file | also eslint and the production build |
-| Shared code (settings, storage, dependencies) or a file no module lists | every module's tests on that side |
+| Any backend or frontend file | also eslint and the frontend production build |
+| Shared code (settings, storage, dependencies) or a file no module lists | every module's tests; frontend changes run only the frontend's |
 | Only documentation | nothing |
 
 The modules, their files and their tests are listed in `.github/ci/modules.json`. A new

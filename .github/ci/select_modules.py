@@ -5,6 +5,8 @@
 
 A change to a module runs that module's tests. A change to a shared file, or to a source
 file no module claims, runs every module on that side, so nothing goes untested by accident.
+The frontend depends on the backend, so a backend change also runs the frontend checks of
+the same modules. A frontend change does not run the backend's.
 """
 
 from __future__ import annotations
@@ -68,6 +70,10 @@ def select(changed: list[str] | None, config: dict) -> dict:
             if _matches(path, config["shared"][side]) or not (owners or testing):
                 chosen[side].update(modules)
             chosen[side].update(owners | testing)
+
+    chosen["frontend"] |= chosen["backend"]
+    if "backend" in touched:
+        touched.add("frontend")
 
     result: dict = {}
     for side in SIDES:
