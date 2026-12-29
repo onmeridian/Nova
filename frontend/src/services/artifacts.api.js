@@ -132,5 +132,7 @@ export function buildArtifactShareLink(artifact) {
   if (typeof window !== 'undefined' && artifact.share_token) {
     return `${webOrigin()}/artifacts/shared/${artifact.share_token}`;
   }
-  return artifact.share_url || `/artifacts/${artifact.artifact_id}`;
+  // Only the owner gets the share link; other people copy the page address.
+  const page = `/artifacts/${artifact.artifact_id}`;
+  return typeof window !== 'undefined' ? `${webOrigin()}${page}` : artifact.share_url || page;
 }

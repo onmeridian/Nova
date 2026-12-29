@@ -4,6 +4,7 @@ import json
 import uuid
 import httpx
 
+from nova.integrations.azure_ai.credentials import resolve_credentials
 from nova.settings import settings
 from nova.observability.logger import get_logger
 
@@ -22,8 +23,9 @@ async def generate_image(prompt: str, credentials: dict = None):
     """
     creds = credentials or {}
 
-    endpoint = creds.get("AZURE_OPENAI_IMAGE_ENDPOINT") or settings.AZURE_OPENAI_IMAGE_ENDPOINT
-    api_key = creds.get("AZURE_OPENAI_IMAGE_API_KEY") or settings.AZURE_OPENAI_IMAGE_API_KEY
+    endpoint, api_key = resolve_credentials(
+        credentials, "AZURE_OPENAI_IMAGE_ENDPOINT", "AZURE_OPENAI_IMAGE_API_KEY"
+    )
     deployment_name = creds.get("AZURE_OPENAI_IMAGE_DEPLOYMENT_NAME") or settings.AZURE_OPENAI_IMAGE_DEPLOYMENT_NAME
 
     if not endpoint or not api_key:

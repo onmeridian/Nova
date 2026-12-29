@@ -202,10 +202,10 @@ def test_baseline_seed_is_complete_and_references_approved_internal_server():
     keys = {(record.kind, record.capability_id) for record, _ in records}
     expected_tools = {
         "extract_data_from_file", "summarize_content", "generate_report",
-        "web_search", "speech_to_text", "send_email", "mailbox_tracker_graph",
+        "web_search", "speech_to_text", "send_email",
     }
 
-    assert len(records) == 10
+    assert len(records) == 9
     assert (CapabilityKind.MCP_SERVER, "meridian_native_tools") in keys
     assert (CapabilityKind.POLICY, "agent_tool_assignment") in keys
     assert (CapabilityKind.POLICY, "external_write_approval") in keys
@@ -241,7 +241,7 @@ def test_write_capability_seeds_require_approval_policy():
             assert spec.max_attempts == 1
 
     # generate_report only makes a local file, so it is read-only (see capability_seed).
-    assert set(write_tools) == {"send_email", "mailbox_tracker_graph"}
+    assert set(write_tools) == {"send_email"}
 
 
 def test_pending_approval_requires_request_timestamp():

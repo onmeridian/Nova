@@ -376,7 +376,7 @@ export default function ArtifactDetail({ shared = false }) {
             </Button>
           </div>
           <div>
-            <label htmlFor="shared-emails" className="label-text">Shared with (optional emails, one per line)</label>
+            <label htmlFor="shared-emails" className="label-text">Shared with (emails, one per line)</label>
             <textarea
               id="shared-emails"
               rows={2}
@@ -385,6 +385,9 @@ export default function ArtifactDetail({ shared = false }) {
               placeholder="teammate@company.com"
               className="input-field text-xs"
             />
+            <p className="mt-1.5 text-xs text-text-muted">
+              Only these people can find this artifact in Nova{artifact.mode === 'editable' ? ' and edit it' : ''}. Anyone with the share link can read it without signing in.
+            </p>
           </div>
           <div className="flex justify-end">
             <Button size="sm" onClick={() => handleShareSave({ rotateToken: false })}>

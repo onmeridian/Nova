@@ -47,7 +47,8 @@ def _matches(doc: dict, query: dict) -> bool:
             if "$ne" in expected and val == expected["$ne"]:
                 return False
         else:
-            if doc.get(key) != expected:
+            val = doc.get(key)
+            if val != expected and not (isinstance(val, list) and expected in val):
                 return False
     return True
 
@@ -124,8 +125,19 @@ USER_A = {"_id": "user-a", "name": "Alice", "email": "alice@example.com"}
 USER_B = {"_id": "user-b", "name": "Bob", "email": "bob@example.com"}
 
 
+USER_C = {"_id": "user-c", "name": "Cara", "email": "cara@example.com"}
+
+
 def _run(coro):
     return asyncio.run(coro)
+
+
+def _share(artifact, *emails):
+    return _run(
+        artifact_routes.share_artifact_endpoint(
+            artifact.artifact_id, ArtifactShareRequest(shared_with=list(emails)), _fake_request(), USER_A
+        )
+    )
 
 
 @pytest.mark.parametrize("artifact_type", ["document", "report", "table", "code", "page"])
@@ -189,10 +201,12 @@ def test_agent_publishes_artifact_with_agent_owner_and_user_manager(monkeypatch)
     assert created.manager_user_id == "user-a"
     assert created.can_manage is True
 
+    _share(created, "bob@example.com")
+
     # Another user sees the agent as owner and cannot manage it
     as_bob = _run(artifact_routes.get_artifact_detail(created.artifact_id, _fake_request(), USER_B))
     assert as_bob.owner_type == "agent"
-    assert as_bob.owner_id == "agt-research-1"
+    assert as_bob.owner_name == "Research Analyst"
     assert as_bob.can_manage is False
     assert as_bob.can_edit is False
 
@@ -212,6 +226,7 @@ def test_editable_allows_others_preserves_owner_and_records_versions(monkeypatch
         )
     )
 
+    _share(created, "bob@example.com")
     edited = _run(
         artifact_routes.edit_artifact(
             created.artifact_id,
@@ -223,14 +238,15 @@ def test_editable_allows_others_preserves_owner_and_records_versions(monkeypatch
 
     # Owner must never change when edited by another user
     assert edited.owner_type == "user"
-    assert edited.owner_id == "user-a"
     assert edited.owner_name == "Alice"
-    assert edited.manager_user_id == "user-a"
+    as_owner = _run(artifact_routes.get_artifact_detail(created.artifact_id, _fake_request(), USER_A))
+    assert as_owner.owner_id == "user-a"
+    assert as_owner.manager_user_id == "user-a"
     assert edited.current_version == 2
     assert edited.last_edited_by_id == "user-b"
     assert edited.last_edited_by_name == "Bob"
 
-    versions = _run(artifact_routes.get_artifact_versions_endpoint(created.artifact_id, USER_B))
+    versions = _run(artifact_routes.get_artifact_versions_endpoint(created.artifact_id, USER_A))
     assert [v.version for v in versions] == [2, 1]
     assert versions[0].edited_by_id == "user-b"
     assert versions[0].edited_by_name == "Bob"
@@ -254,6 +270,8 @@ def test_read_only_blocks_other_editors_but_allows_owner_mode_toggle(monkeypatch
             USER_A,
         )
     )
+
+    _share(created, "bob@example.com")
 
     # Other user can view but cannot edit
     viewed = _run(artifact_routes.get_artifact_detail(created.artifact_id, _fake_request(), USER_B))
@@ -291,7 +309,7 @@ def test_read_only_blocks_other_editors_but_allows_owner_mode_toggle(monkeypatch
         )
     )
     assert bob_edit.current_version == 2
-    assert bob_edit.owner_id == "user-a"
+    assert bob_edit.owner_name == "Alice"
 
 
 def test_only_owner_can_change_mode_share_unpublish_publish_or_delete(monkeypatch):
@@ -417,3 +435,65 @@ def test_artifact_remains_available_after_source_chat_is_deleted(monkeypatch):
 
     versions = _run(artifact_routes.get_artifact_versions_endpoint(artifact.artifact_id, user_with_oid))
     assert len(versions) == 1
+
+
+def _publish(mode="editable"):
+    return _run(
+        artifact_routes.create_user_artifact(
+            ArtifactCreateRequest(title="Salaries", content="secret", mode=mode), _fake_request(), USER_A
+        )
+    )
+
+
+def _list(user, scope):
+    return _run(artifact_routes.list_artifacts(_fake_request(), scope=scope, artifact_type=None, current_user=user))
+
+
+def test_an_artifact_is_hidden_from_people_it_is_not_shared_with(monkeypatch):
+    _setup_fake_db(monkeypatch)
+    created = _publish()
+    _share(created, "Bob@Example.com")
+
+    for call in (
+        lambda: artifact_routes.get_artifact_detail(created.artifact_id, _fake_request(), USER_C),
+        lambda: artifact_routes.edit_artifact(
+            created.artifact_id, ArtifactUpdateRequest(content="hacked"), _fake_request(), USER_C
+        ),
+        lambda: artifact_routes.get_artifact_versions_endpoint(created.artifact_id, USER_C),
+        lambda: artifact_routes.get_artifact_version_endpoint(created.artifact_id, 1, USER_C),
+    ):
+        with pytest.raises(HTTPException) as exc:
+            _run(call())
+        assert exc.value.status_code == 404
+    assert _list(USER_C, "shared") == []
+    assert _list(USER_C, "all") == []
+    assert [a.artifact_id for a in _list(USER_B, "shared")] == [created.artifact_id]
+    assert [a.artifact_id for a in _list(USER_B, "all")] == [created.artifact_id]
+
+
+def test_removing_someone_from_the_list_ends_their_access(monkeypatch):
+    _setup_fake_db(monkeypatch)
+    created = _publish()
+    _share(created, "bob@example.com")
+    _share(created)
+    with pytest.raises(HTTPException) as exc:
+        _run(artifact_routes.get_artifact_detail(created.artifact_id, _fake_request(), USER_B))
+    assert exc.value.status_code == 404
+
+
+def test_recipients_do_not_see_the_share_link_other_recipients_or_account_ids(monkeypatch):
+    _setup_fake_db(monkeypatch)
+    created = _publish()
+    _share(created, "bob@example.com", "cara@example.com")
+    seen = _run(artifact_routes.get_artifact_detail(created.artifact_id, _fake_request(), USER_B))
+    assert (seen.share_token, seen.share_url, seen.shared_with) == ("", "", [])
+    assert (seen.owner_id, seen.manager_user_id, seen.last_edited_by_id) == ("", "", "")
+
+
+def test_the_share_link_lets_a_stranger_read_but_not_edit(monkeypatch):
+    _setup_fake_db(monkeypatch)
+    created = _publish()
+    seen = _run(artifact_routes.get_shared_artifact(created.share_token, _fake_request(), USER_C))
+    assert seen.content == "secret"
+    assert seen.can_edit is False
+    assert seen.owner_id == ""

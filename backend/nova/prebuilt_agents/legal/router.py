@@ -2,24 +2,36 @@
 agents/legal/router.py
 Legal Agent endpoints.
 """
+import asyncio
 import io
+import re
 from typing import Optional, List
 
 from fastapi import APIRouter, HTTPException, Depends, File, UploadFile, Form
 from fastapi.responses import Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 import logging
 from nova.prebuilt_agents.legal.client import LegalAgentClient
 from nova.prebuilt_agents.legal.utils import generate_pdf_from_text
 from nova.storage.blob import upload_user_file
+from nova.agents.runtime.threads import (
+    complete_provider_thread,
+    prepare_provider_thread,
+    resolve_provider_thread,
+)
 from nova.auth.quota import check_daily_quota
+from nova.auth.rate_limiter import AuthenticatedRateLimiter
 from nova.storage.usage_counter import increment_hit_count
 from nova.auth.dependencies import get_current_user
+from nova.settings import settings
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/legal", tags=["Legal Agent"])
+
+LEGAL_AGENT_ID = "legal_agent"
+MAX_PDF_TEXT_CHARS = 100_000
 
 LEGAL_SUPPORTED_EXTENSIONS = (".pdf", ".docx", ".doc", ".txt", ".rtf")
 
@@ -38,6 +50,32 @@ def get_legal_agent_client():
                 detail="Legal Agent service is currently unavailable. Please check agent configurations."
             )
     return _legal_agent_client_instance
+
+
+async def _run_owned_query(user_id: str, prompt: str, thread_id: Optional[str] = None) -> dict:
+    """Run the agent in a conversation the user owns, returning Nova's own thread ID.
+
+    The provider's thread ID stays private; continuing someone else's thread is a 404.
+    """
+    client = get_legal_agent_client()
+    provider_thread_id = await prepare_provider_thread(
+        thread_id=thread_id, user_id=user_id, agent_id=LEGAL_AGENT_ID
+    )
+    result = await asyncio.to_thread(client.run_query, prompt=prompt, thread_id=provider_thread_id)
+    owned_thread_id = await complete_provider_thread(
+        requested_thread_id=thread_id,
+        provider_thread_id=result.get("thread_id"),
+        user_id=user_id,
+        agent_id=LEGAL_AGENT_ID,
+    )
+    return {**result, "thread_id": owned_thread_id}
+
+
+def _pdf_filename(name: Optional[str]) -> str:
+    """A plain ASCII name that is safe inside the Content-Disposition header."""
+    stem = re.sub(r"\.pdf$", "", name or "", flags=re.IGNORECASE)
+    safe = re.sub(r"[^A-Za-z0-9._ -]", "_", stem).strip("._ ")[:100]
+    return f"{safe or 'drafted_document'}.pdf"
 
 
 def _legal_read_text_from_upload(upload: UploadFile) -> str:
@@ -122,16 +160,15 @@ class LegalMessageHistoryResponse(BaseModel):
 
 
 class LegalDownloadPdfRequest(BaseModel):
-    text: str
+    text: str = Field(max_length=MAX_PDF_TEXT_CHARS)
     filename: Optional[str] = "drafted_document.pdf"
 
 
 @router.post("/chat", response_model=LegalChatResponse, dependencies=[Depends(check_daily_quota)])
 async def legal_chat(request: LegalChatRequest, current_user: dict = Depends(get_current_user)):
     """General Legal Chat & Text Analysis (Combined)"""
-    client = get_legal_agent_client()
     try:
-        result = client.run_query(prompt=request.query, thread_id=request.thread_id)
+        result = await _run_owned_query(str(current_user["_id"]), request.query, request.thread_id)
 
         # Update hits and tokens
         token_count = result.get("usage", {}).get("total_tokens", 0)
@@ -162,8 +199,7 @@ async def legal_analyze_document(
             raise HTTPException(status_code=400, detail="Document appears to be empty.")
 
         prompt = _legal_build_analysis_prompt(document_text, file.filename or "Document", context)
-        client = get_legal_agent_client()
-        result = client.run_query(prompt=prompt)
+        result = await _run_owned_query(str(current_user["_id"]), prompt)
 
         # Update hits and tokens
         token_count = result.get("usage", {}).get("total_tokens", 0)
@@ -191,8 +227,7 @@ async def legal_draft_document(request: LegalDraftRequest, current_user: dict = 
             parts.append(f"\nAdditional context / instructions:\n{request.context}")
 
         prompt = "\n".join(parts)
-        client = get_legal_agent_client()
-        result = client.run_query(prompt=prompt, thread_id=request.thread_id)
+        result = await _run_owned_query(str(current_user["_id"]), prompt, request.thread_id)
 
         # Update hits and tokens
         token_count = result.get("usage", {}).get("total_tokens", 0)
@@ -211,20 +246,38 @@ async def legal_get_history(thread_id: str, current_user: dict = Depends(get_cur
     """Retrieve Thread History"""
     client = get_legal_agent_client()
     try:
-        messages = client.get_thread_messages(thread_id)
+        provider_thread_id = await resolve_provider_thread(
+            thread_id=thread_id, user_id=str(current_user["_id"]), agent_id=LEGAL_AGENT_ID
+        )
+        messages = await asyncio.to_thread(client.get_thread_messages, provider_thread_id)
         return {"thread_id": thread_id, "messages": messages}
+    except HTTPException:
+        raise
     except Exception as e:
         logger.exception("History retrieval failed")
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.post("/download-pdf")
-async def legal_download_pdf(request: LegalDownloadPdfRequest):
+@router.post(
+    "/download-pdf",
+    dependencies=[
+        Depends(
+            AuthenticatedRateLimiter(
+                limit=settings.RATE_LIMIT_AI_SERVICE_PER_MINUTE,
+                window_seconds=60,
+                scope="legal_pdf",
+            )
+        )
+    ],
+)
+async def legal_download_pdf(
+    request: LegalDownloadPdfRequest, current_user: dict = Depends(get_current_user)
+):
     """Generate and download PDF from text/markdown."""
     try:
-        pdf_bytes = generate_pdf_from_text(request.text)
+        pdf_bytes = await asyncio.to_thread(generate_pdf_from_text, request.text)
         headers = {
-            'Content-Disposition': f'attachment; filename="{request.filename or "drafted_document.pdf"}"'
+            'Content-Disposition': f'attachment; filename="{_pdf_filename(request.filename)}"'
         }
         return Response(content=pdf_bytes, media_type="application/pdf", headers=headers)
     except Exception as e:

@@ -1,15 +1,15 @@
 from azure.ai.textanalytics import TextAnalyticsClient, ExtractiveSummaryAction, AbstractiveSummaryAction
 from azure.core.credentials import AzureKeyCredential
-from nova.settings import settings
+from nova.integrations.azure_ai.credentials import resolve_credentials
 from nova.observability.logger import get_logger
 
 logger = get_logger(__name__)
 
 
 def analyze_sentiment(documents: list, credentials: dict = None):
-    creds = credentials or {}
-    endpoint = creds.get("AZURE_LANGUAGE_ENDPOINT") or settings.AZURE_LANGUAGE_ENDPOINT
-    key = creds.get("AZURE_LANGUAGE_API_KEY") or settings.AZURE_LANGUAGE_API_KEY
+    endpoint, key = resolve_credentials(
+        credentials, "AZURE_LANGUAGE_ENDPOINT", "AZURE_LANGUAGE_API_KEY"
+    )
 
     if not endpoint or not key:
         logger.error("Azure Language credentials missing")
@@ -52,9 +52,9 @@ def analyze_sentiment(documents: list, credentials: dict = None):
         raise e
 
 def extract_key_phrases(documents: list, credentials: dict = None):
-    creds = credentials or {}
-    endpoint = creds.get("AZURE_LANGUAGE_ENDPOINT") or settings.AZURE_LANGUAGE_ENDPOINT
-    key = creds.get("AZURE_LANGUAGE_API_KEY") or settings.AZURE_LANGUAGE_API_KEY
+    endpoint, key = resolve_credentials(
+        credentials, "AZURE_LANGUAGE_ENDPOINT", "AZURE_LANGUAGE_API_KEY"
+    )
 
     if not endpoint or not key:
         raise ValueError("Azure Language credentials are not configured.")
@@ -77,9 +77,9 @@ def extract_key_phrases(documents: list, credentials: dict = None):
         raise e
 
 def recognize_entities(documents: list, credentials: dict = None):
-    creds = credentials or {}
-    endpoint = creds.get("AZURE_LANGUAGE_ENDPOINT") or settings.AZURE_LANGUAGE_ENDPOINT
-    key = creds.get("AZURE_LANGUAGE_API_KEY") or settings.AZURE_LANGUAGE_API_KEY
+    endpoint, key = resolve_credentials(
+        credentials, "AZURE_LANGUAGE_ENDPOINT", "AZURE_LANGUAGE_API_KEY"
+    )
 
     if not endpoint or not key:
         raise ValueError("Azure Language credentials are not configured.")
@@ -103,9 +103,9 @@ def recognize_entities(documents: list, credentials: dict = None):
         raise e
 
 def recognize_pii_entities(documents: list, credentials: dict = None):
-    creds = credentials or {}
-    endpoint = creds.get("AZURE_LANGUAGE_ENDPOINT") or settings.AZURE_LANGUAGE_ENDPOINT
-    key = creds.get("AZURE_LANGUAGE_API_KEY") or settings.AZURE_LANGUAGE_API_KEY
+    endpoint, key = resolve_credentials(
+        credentials, "AZURE_LANGUAGE_ENDPOINT", "AZURE_LANGUAGE_API_KEY"
+    )
 
     if not endpoint or not key:
         raise ValueError("Azure Language credentials are not configured.")
@@ -130,9 +130,9 @@ def recognize_pii_entities(documents: list, credentials: dict = None):
         raise e
 
 def detect_language(documents: list, credentials: dict = None):
-    creds = credentials or {}
-    endpoint = creds.get("AZURE_LANGUAGE_ENDPOINT") or settings.AZURE_LANGUAGE_ENDPOINT
-    key = creds.get("AZURE_LANGUAGE_API_KEY") or settings.AZURE_LANGUAGE_API_KEY
+    endpoint, key = resolve_credentials(
+        credentials, "AZURE_LANGUAGE_ENDPOINT", "AZURE_LANGUAGE_API_KEY"
+    )
 
     if not endpoint or not key:
         raise ValueError("Azure Language credentials are not configured.")
@@ -163,9 +163,9 @@ def detect_language(documents: list, credentials: dict = None):
         raise e
 
 def summarize_text(documents: list, credentials: dict = None):
-    creds = credentials or {}
-    endpoint = creds.get("AZURE_LANGUAGE_ENDPOINT") or settings.AZURE_LANGUAGE_ENDPOINT
-    key = creds.get("AZURE_LANGUAGE_API_KEY") or settings.AZURE_LANGUAGE_API_KEY
+    endpoint, key = resolve_credentials(
+        credentials, "AZURE_LANGUAGE_ENDPOINT", "AZURE_LANGUAGE_API_KEY"
+    )
 
     if not endpoint or not key:
         raise ValueError("Azure Language credentials are not configured.")

@@ -5,11 +5,34 @@ from urllib.parse import urlencode
 
 from azure.communication.email import EmailClient
 
+from nova.settings import settings
+
 # Must stay equal to the token expiry in services/auth_service.py
 # (request_password_reset -> timedelta(minutes=5)).
 PASSWORD_RESET_EXPIRY_MINUTES = 5
 
 _BUTTON_BLUE = "#2563EB"
+
+
+def build_verification_content(verify_link: str, hours: int) -> dict:
+    """Build the subject, plain-text and HTML bodies for one confirmation link."""
+    safe_link = escape(verify_link, quote=True)
+    ignore = "If you did not create a Nova account, ignore this email."
+    return {
+        "subject": "Confirm your email for Meridian \u2013 Nova",
+        "plainText": (
+            "Confirm your email\n\nOpen this link and enter the password you chose at sign-up:\n\n"
+            f"{verify_link}\n\nThis link expires in {hours} hours. {ignore}\n"
+        ),
+        "html": (
+            '<div style="font-family:\'Segoe UI\',Roboto,Helvetica,Arial,sans-serif;font-size:16px;line-height:26px;color:#475569;">'
+            '<h1 style="font-size:24px;color:#0f172a;">Confirm your email</h1>'
+            "<p>Open this link and enter the password you chose at sign-up:</p>"
+            f'<p><a href="{safe_link}" style="color:{_BUTTON_BLUE};">Confirm my email</a></p>'
+            f'<p style="font-size:14px;word-break:break-all;">{safe_link}</p>'
+            f'<p style="font-size:14px;">This link expires in {hours} hours. {ignore}</p></div>'
+        ),
+    }
 
 
 def build_password_reset_content(reset_link: str) -> dict:
@@ -93,26 +116,39 @@ def build_password_reset_content(reset_link: str) -> dict:
 def send_password_reset_email(to_email: str, token: str) -> None:
     """Send a password-reset link through Azure Communication Services."""
 
-    connection_string = os.getenv("AZURE_COMMUNICATION_CONNECTION_STRING")
-    sender_address = os.getenv("AZURE_SENDER_ADDRESS")
     frontend_reset_url = os.getenv("FRONTEND_RESET_URL")
-
-    if not all([connection_string, sender_address, frontend_reset_url]):
-        raise RuntimeError(
-            "Missing Azure Communication Services email configuration."
-        )
+    if not frontend_reset_url:
+        raise RuntimeError("FRONTEND_RESET_URL is not configured.")
 
     reset_link = (
         f"{frontend_reset_url.rstrip('/')}?"
         f"{urlencode({'token': token})}"
     )
 
+    _send_email(to_email, build_password_reset_content(reset_link))
+
+
+def send_verification_email(to_email: str, token: str, hours: int) -> None:
+    """Send the link that confirms a new account's address."""
+    link = f"{settings.FRONTEND_URL}/verify-email?{urlencode({'token': token})}"
+    _send_email(to_email, build_verification_content(link, hours))
+
+
+def _send_email(to_email: str, content: dict) -> None:
+    """Deliver one message through Azure Communication Services."""
+    connection_string = os.getenv("AZURE_COMMUNICATION_CONNECTION_STRING")
+    sender_address = os.getenv("AZURE_SENDER_ADDRESS")
+    if not connection_string or not sender_address:
+        raise RuntimeError(
+            "Missing Azure Communication Services email configuration."
+        )
+
     message = {
         "senderAddress": sender_address,
         "recipients": {
             "to": [{"address": to_email}]
         },
-        "content": build_password_reset_content(reset_link),
+        "content": content,
     }
 
     client = EmailClient.from_connection_string(connection_string)

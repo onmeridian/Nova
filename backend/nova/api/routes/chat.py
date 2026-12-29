@@ -42,6 +42,14 @@ def _chat_history_collection():
     return get_db()["chats"]
 
 
+def _chat_object_id(chat_id: str) -> ObjectId:
+    """A malformed ID cannot match any chat, so it reads as not found."""
+    try:
+        return ObjectId(chat_id)
+    except (InvalidId, TypeError):
+        raise HTTPException(status_code=404, detail="Chat not found") from None
+
+
 # ── Static paths registered BEFORE dynamic /{chat_id} routes ──────────
 
 @router.post(
@@ -189,7 +197,7 @@ async def list_chats(agent_id: Optional[str] = None, current_user: dict = Depend
 async def get_chat(chat_id: str, current_user: dict = Depends(get_current_user)):
     """Retrieve a single chat session with all messages."""
     doc = await _chat_history_collection().find_one({
-        "_id": ObjectId(chat_id),
+        "_id": _chat_object_id(chat_id),
         "user_id": current_user["_id"],
     })
     if not doc:
@@ -209,7 +217,7 @@ async def get_chat(chat_id: str, current_user: dict = Depends(get_current_user))
 async def update_chat(chat_id: str, body: UpdateChatRequest, current_user: dict = Depends(get_current_user)):
     """Add a message, atomically remove the last turn (1-2 messages), or update title."""
     now = datetime.now(timezone.utc).isoformat()
-    owner_filter = {"_id": ObjectId(chat_id), "user_id": current_user["_id"]}
+    owner_filter = {"_id": _chat_object_id(chat_id), "user_id": current_user["_id"]}
     msg_dict = None
 
     if body.message and body.message.role == "user":
@@ -347,7 +355,7 @@ async def delete_chat(chat_id: str, current_user: dict = Depends(get_current_use
     """Delete a chat session and its associated blobs."""
     # 1. Find the chat to get all message files
     chat = await _chat_history_collection().find_one({
-        "_id": ObjectId(chat_id),
+        "_id": _chat_object_id(chat_id),
         "user_id": current_user["_id"],
     })
 
@@ -366,7 +374,7 @@ async def delete_chat(chat_id: str, current_user: dict = Depends(get_current_use
 
     # 4. Delete the chat document
     result = await _chat_history_collection().delete_one({
-        "_id": ObjectId(chat_id),
+        "_id": _chat_object_id(chat_id),
         "user_id": current_user["_id"],
     })
 

@@ -109,20 +109,46 @@ def is_artifact_manager(doc: dict[str, Any], user_id: Optional[str]) -> bool:
     return str(doc.get("manager_user_id") or "") == str(user_id)
 
 
-def _can_user_view(doc: dict[str, Any], user_id: Optional[str], *, via_share_token: bool = False) -> bool:
+def _normalize_email(email: Optional[str]) -> str:
+    return str(email or "").strip().lower()
+
+
+def _is_shared_with(doc: dict[str, Any], email: Optional[str]) -> bool:
+    """True when the owner listed this email under "Shared with"."""
+    normalized = _normalize_email(email)
+    return bool(normalized) and normalized in (doc.get("shared_with") or [])
+
+
+def _can_user_view(
+    doc: dict[str, Any],
+    user_id: Optional[str],
+    user_email: Optional[str] = None,
+    *,
+    via_share_token: bool = False,
+) -> bool:
     if is_artifact_manager(doc, user_id):
         return True
     if doc.get("status") != "published":
         return False
-    return bool(via_share_token or user_id)
+    return bool(via_share_token or (user_id and _is_shared_with(doc, user_email)))
 
 
-def _can_user_edit(doc: dict[str, Any], user_id: Optional[str]) -> bool:
+def _can_user_edit(doc: dict[str, Any], user_id: Optional[str], user_email: Optional[str] = None) -> bool:
     if not user_id:
         return False
     if is_artifact_manager(doc, user_id):
         return True
-    return doc.get("status") == "published" and doc.get("mode") == "editable"
+    return (
+        doc.get("status") == "published"
+        and doc.get("mode") == "editable"
+        and _is_shared_with(doc, user_email)
+    )
+
+
+def _visible_id(value: Any, viewer_user_id: Optional[str], can_manage: bool) -> str:
+    """Account IDs are shown to the owner; other people only see their own."""
+    text = str(value or "")
+    return text if can_manage or text == str(viewer_user_id or "") else ""
 
 
 def _build_urls(artifact_id: str, share_token: str, base_url: str = "") -> tuple[str, str]:
@@ -138,14 +164,24 @@ def serialize_artifact(
     doc: dict[str, Any],
     *,
     viewer_user_id: Optional[str] = None,
+    viewer_email: Optional[str] = None,
+    via_share_token: bool = False,
     base_url: str = "",
 ) -> ArtifactResponse:
-    """Convert a MongoDB artifact document into an API response with computed permissions."""
+    """Convert a MongoDB artifact document into an API response with computed permissions.
+
+    Only the owner sees the recipient list and account IDs. The share link goes to the
+    owner and to someone who already opened the artifact with it.
+    """
     artifact_id = str(doc["artifact_id"])
     share_token = str(doc["share_token"])
     canonical_url, share_url = _build_urls(artifact_id, share_token, base_url)
     can_manage = is_artifact_manager(doc, viewer_user_id)
-    can_edit = _can_user_edit(doc, viewer_user_id)
+    can_edit = _can_user_edit(doc, viewer_user_id, viewer_email)
+    show_link = can_manage or via_share_token
+
+    def visible_id(value: Any) -> str:
+        return _visible_id(value, viewer_user_id, can_manage)
 
     return ArtifactResponse(
         artifact_id=artifact_id,
@@ -156,13 +192,13 @@ def serialize_artifact(
         mode=doc.get("mode") or "read_only",
         status=doc.get("status") or "published",
         owner_type=doc.get("owner_type") or "user",
-        owner_id=str(doc.get("owner_id") or ""),
+        owner_id=visible_id(doc.get("owner_id")),
         owner_name=str(doc.get("owner_name") or ""),
-        manager_user_id=str(doc.get("manager_user_id") or ""),
-        share_token=share_token,
-        share_url=share_url,
+        manager_user_id=visible_id(doc.get("manager_user_id")),
+        share_token=share_token if show_link else "",
+        share_url=share_url if show_link else "",
         canonical_url=canonical_url,
-        shared_with=list(doc.get("shared_with") or []),
+        shared_with=list(doc.get("shared_with") or []) if can_manage else [],
         current_version=int(doc.get("current_version") or 1),
         source_chat_id=doc.get("source_chat_id"),
         source_agent_id=doc.get("source_agent_id"),
@@ -170,7 +206,7 @@ def serialize_artifact(
         can_edit=can_edit,
         can_manage=can_manage,
         last_edited_by_type=doc.get("last_edited_by_type") or doc.get("owner_type") or "user",
-        last_edited_by_id=str(doc.get("last_edited_by_id") or doc.get("owner_id") or ""),
+        last_edited_by_id=visible_id(doc.get("last_edited_by_id") or doc.get("owner_id")),
         last_edited_by_name=str(doc.get("last_edited_by_name") or doc.get("owner_name") or ""),
         created_at=_serialize_datetime(doc.get("created_at")),
         updated_at=_serialize_datetime(doc.get("updated_at")),
@@ -178,7 +214,9 @@ def serialize_artifact(
     )
 
 
-def serialize_version(doc: dict[str, Any]) -> ArtifactVersionResponse:
+def serialize_version(
+    doc: dict[str, Any], *, viewer_user_id: Optional[str], can_manage: bool
+) -> ArtifactVersionResponse:
     """Convert a MongoDB artifact version document into an API response."""
     return ArtifactVersionResponse(
         artifact_id=str(doc["artifact_id"]),
@@ -188,7 +226,7 @@ def serialize_version(doc: dict[str, Any]) -> ArtifactVersionResponse:
         content=str(doc.get("content") or ""),
         language=doc.get("language"),
         edited_by_type=doc.get("edited_by_type") or "user",
-        edited_by_id=str(doc.get("edited_by_id") or ""),
+        edited_by_id=_visible_id(doc.get("edited_by_id"), viewer_user_id, can_manage),
         edited_by_name=str(doc.get("edited_by_name") or ""),
         change_note=str(doc.get("change_note") or ""),
         created_at=_serialize_datetime(doc.get("created_at")),
@@ -286,16 +324,22 @@ async def create_artifact(
 async def list_artifacts_for_user(
     user_id: str,
     *,
+    user_email: Optional[str] = None,
     scope: str = "mine",
     artifact_type: Optional[ArtifactType] = None,
     base_url: str = "",
 ) -> list[ArtifactResponse]:
-    """List artifacts owned/managed by the user, shared/published by others, or both."""
+    """List artifacts owned/managed by the user, shared with them by others, or both."""
     uid = str(user_id)
+    email = _normalize_email(user_email)
+    # MongoDB matches a plain value against each item of the shared_with list.
+    shared_with_me = {"status": "published", "shared_with": email}
     if scope == "shared":
-        query: dict[str, Any] = {"status": "published", "manager_user_id": {"$ne": uid}}
-    elif scope == "all":
-        query = {"$or": [{"manager_user_id": uid}, {"status": "published"}]}
+        if not email:
+            return []
+        query: dict[str, Any] = {**shared_with_me, "manager_user_id": {"$ne": uid}}
+    elif scope == "all" and email:
+        query = {"$or": [{"manager_user_id": uid}, shared_with_me]}
     else:
         query = {"manager_user_id": uid}
 
@@ -304,29 +348,36 @@ async def list_artifacts_for_user(
 
     cursor = _artifacts_collection().find(query).sort("updated_at", -1)
     docs = await cursor.to_list(length=200)
-    return [serialize_artifact(doc, viewer_user_id=uid, base_url=base_url) for doc in docs]
+    return [
+        serialize_artifact(doc, viewer_user_id=uid, viewer_email=email, base_url=base_url)
+        for doc in docs
+    ]
 
 
 async def get_artifact(
     artifact_id: str,
     user_id: str,
     *,
+    user_email: Optional[str] = None,
     base_url: str = "",
 ) -> ArtifactResponse:
-    """Fetch an artifact by ID. Unpublished artifacts are visible only to the owner/manager."""
+    """Fetch an artifact by ID, for its owner or someone a published one is shared with."""
     doc = await _find_artifact_or_404(artifact_id)
-    if not _can_user_view(doc, user_id):
+    if not _can_user_view(doc, user_id, user_email):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Artifact not found",
         )
-    return serialize_artifact(doc, viewer_user_id=user_id, base_url=base_url)
+    return serialize_artifact(
+        doc, viewer_user_id=user_id, viewer_email=user_email, base_url=base_url
+    )
 
 
 async def get_artifact_by_share_token(
     share_token: str,
     viewer_user_id: Optional[str] = None,
     *,
+    viewer_email: Optional[str] = None,
     base_url: str = "",
 ) -> ArtifactResponse:
     """Fetch a published artifact via its independent share link."""
@@ -336,7 +387,13 @@ async def get_artifact_by_share_token(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Artifact not found or no longer published",
         )
-    return serialize_artifact(doc, viewer_user_id=viewer_user_id, base_url=base_url)
+    return serialize_artifact(
+        doc,
+        viewer_user_id=viewer_user_id,
+        viewer_email=viewer_email,
+        via_share_token=True,
+        base_url=base_url,
+    )
 
 
 async def update_artifact(
@@ -347,16 +404,17 @@ async def update_artifact(
     editor_id: str,
     editor_name: str,
     actor_user_id: str,
+    actor_email: Optional[str] = None,
     base_url: str = "",
 ) -> ArtifactResponse:
     """Edit an artifact and append a new version snapshot without altering ownership."""
     doc = await _find_artifact_or_404(artifact_id)
-    if not _can_user_view(doc, actor_user_id):
+    if not _can_user_view(doc, actor_user_id, actor_email):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Artifact not found",
         )
-    if not _can_user_edit(doc, actor_user_id):
+    if not _can_user_edit(doc, actor_user_id, actor_email):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="This artifact is read-only. Only the owner can edit it.",
@@ -423,7 +481,9 @@ async def update_artifact(
             detail="Failed to save artifact update",
         ) from exc
 
-    return serialize_artifact(updated, viewer_user_id=actor_user_id, base_url=base_url)
+    return serialize_artifact(
+        updated, viewer_user_id=actor_user_id, viewer_email=actor_email, base_url=base_url
+    )
 
 
 async def change_artifact_mode(
@@ -523,27 +583,31 @@ async def delete_artifact(artifact_id: str, user_id: str) -> None:
     await _artifacts_collection().delete_one({"artifact_id": artifact_id})
 
 
-async def list_artifact_versions(artifact_id: str, user_id: str) -> list[ArtifactVersionResponse]:
+async def list_artifact_versions(
+    artifact_id: str, user_id: str, user_email: Optional[str] = None
+) -> list[ArtifactVersionResponse]:
     """Return version history (newest first) for any viewer allowed to see the artifact."""
     doc = await _find_artifact_or_404(artifact_id)
-    if not _can_user_view(doc, user_id):
+    if not _can_user_view(doc, user_id, user_email):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Artifact not found",
         )
     cursor = _versions_collection().find({"artifact_id": artifact_id}).sort("version", -1)
     docs = await cursor.to_list(length=500)
-    return [serialize_version(v) for v in docs]
+    can_manage = is_artifact_manager(doc, user_id)
+    return [serialize_version(v, viewer_user_id=user_id, can_manage=can_manage) for v in docs]
 
 
 async def get_artifact_version(
     artifact_id: str,
     version: int,
     user_id: str,
+    user_email: Optional[str] = None,
 ) -> ArtifactVersionResponse:
     """Fetch a specific historical version snapshot."""
     doc = await _find_artifact_or_404(artifact_id)
-    if not _can_user_view(doc, user_id):
+    if not _can_user_view(doc, user_id, user_email):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Artifact not found",
@@ -554,4 +618,6 @@ async def get_artifact_version(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Artifact version not found",
         )
-    return serialize_version(ver)
+    return serialize_version(
+        ver, viewer_user_id=user_id, can_manage=is_artifact_manager(doc, user_id)
+    )

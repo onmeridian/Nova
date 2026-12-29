@@ -2,7 +2,7 @@
 routers/auth.py
 Authentication endpoints.
 """
-from fastapi import APIRouter, HTTPException, status, Depends, Request, Response
+from fastapi import APIRouter, BackgroundTasks, HTTPException, status, Depends, Request, Response
 from pydantic import BaseModel, EmailStr, Field
 from bson import ObjectId
 from nova.auth.token_revocation import revoke_token
@@ -19,6 +19,7 @@ from nova.auth.schemas import (
     ProfileUpdate,
     DesktopCodeRequest,
     DesktopTokenRequest,
+    VerifyEmailRequest,
 )
 from nova.auth.service import (
     authenticate_user,
@@ -29,7 +30,11 @@ from nova.auth.service import (
     request_password_reset,
     reset_password,
     issue_tokens,
+    signup_block_reason,
+    verify_email,
+    EMAIL_VERIFICATION_HOURS,
 )
+from nova.auth.emails import send_verification_email
 from nova.auth import desktop
 from nova.storage.storage_service import calculate_user_storage
 from nova.auth.rate_limiter import enforce_rate_limit, get_client_ip
@@ -309,8 +314,18 @@ async def update_my_avatar(body: AvatarUpdate, current_user: dict = Depends(get_
     return {"avatar": avatar}
 
 
+def _email_verification_link(email: str, token: str) -> None:
+    """Runs after the reply, so its timing does not show whether the address was new."""
+    try:
+        send_verification_email(email, token, EMAIL_VERIFICATION_HOURS)
+    except Exception:
+        logger.exception("Verification email delivery failed")
+
+
 @router.post("/register")
-async def register(data: UserCreate, request: Request, response: Response):
+async def register(
+    data: UserCreate, request: Request, response: Response, background_tasks: BackgroundTasks
+):
     """Register a new user."""
     client_ip = get_client_ip(request)
     enforce_rate_limit(
@@ -322,8 +337,18 @@ async def register(data: UserCreate, request: Request, response: Response):
     )
 
     logger.info(f"Registration attempt for email: {data.email}")
+    blocked = signup_block_reason(data.email)
+    if blocked:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=blocked)
     try:
-        user = await register_user(name=data.name, email=data.email, password=data.password)
+        token = await register_user(name=data.name, email=data.email, password=data.password)
+        if settings.REQUIRE_EMAIL_VERIFICATION:
+            if token:
+                background_tasks.add_task(_email_verification_link, data.email.lower(), token)
+            return MessageResponse(
+                message="Check your email for a link to finish creating your account.",
+                status="verification_required",
+            )
         logger.info(f"Registration successful for email: {data.email}")
         return MessageResponse(message="Registration successful")
     except ValueError as e:
@@ -335,6 +360,25 @@ async def register(data: UserCreate, request: Request, response: Response):
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Registration failed. Please try again later.",
         )
+
+
+@router.post("/verify-email")
+async def verify_email_route(data: VerifyEmailRequest, request: Request, response: Response):
+    """Confirm a new account with the emailed link and its password."""
+    enforce_rate_limit(
+        key=f"auth:verify_email:ip:{get_client_ip(request)}",
+        limit=settings.RATE_LIMIT_RESET_PASSWORD_PER_MINUTE,
+        window_seconds=60,
+        detail="Too many attempts. Please try again later.",
+        response=response,
+    )
+    try:
+        await verify_email(data.token, data.password)
+    except PermissionError as e:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e)) from e
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)) from e
+    return MessageResponse(message="Email confirmed")
 
 
 @router.post("/change-password")

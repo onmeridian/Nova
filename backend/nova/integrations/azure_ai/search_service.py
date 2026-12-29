@@ -10,7 +10,7 @@ from azure.search.documents.indexes.models import (
     SearchFieldDataType,
 )
 from azure.core.credentials import AzureKeyCredential
-from nova.settings import settings
+from nova.integrations.azure_ai.credentials import resolve_credentials
 from nova.observability.logger import get_logger
 
 logger = get_logger(__name__)
@@ -64,9 +64,9 @@ def extract_text(file_data: bytes, filename: str) -> str:
 # ---------------------------------------------------------------------------
 
 def _get_creds(credentials: dict | None = None, user_id: str = None):
-    creds = credentials or {}
-    endpoint = creds.get("AZURE_SEARCH_ENDPOINT") or settings.AZURE_SEARCH_ENDPOINT
-    key = creds.get("AZURE_SEARCH_API_KEY") or settings.AZURE_SEARCH_API_KEY
+    endpoint, key = resolve_credentials(
+        credentials, "AZURE_SEARCH_ENDPOINT", "AZURE_SEARCH_API_KEY"
+    )
     
     if not user_id:
         raise ValueError("User ID is required to determine the search index.")

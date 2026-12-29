@@ -22,6 +22,7 @@ export default function Login({ initialSignup = false }) {
   const [error, setError] = useState('');
   const [isSignup, setIsSignup] = useState(isSignupPath);
   const [loading, setLoading] = useState(false);
+  const [checkEmail, setCheckEmail] = useState(false);
 
   useEffect(() => {
     setIsSignup(initialSignup || location.pathname === '/signup' || new URLSearchParams(location.search).get('mode') === 'signup');
@@ -49,7 +50,12 @@ export default function Login({ initialSignup = false }) {
     try {
       if (isSignup) {
         // 1. Create the account (backend returns message confirmation)
-        await apiSignup(name, email, password);
+        const created = await apiSignup(name, email, password);
+        if (created.status === 'verification_required') {
+          setPassword('');
+          setCheckEmail(true);
+          return;
+        }
         // 2. Log in to establish session
         await apiLogin(email, password);
       } else {
@@ -74,6 +80,24 @@ export default function Login({ initialSignup = false }) {
 
   const signedInHome = returnPath(location.state?.from) ?? (IS_DESKTOP_AGENT ? `/chat/${DESKTOP_AGENT_ID}` : '/dashboard');
   if (isAuthenticated) return <Navigate to={signedInHome} replace />;
+
+  if (checkEmail) {
+    const toSignIn = () => {
+      setCheckEmail(false);
+      navigate('/login');
+    };
+    return (
+      <AuthLayout
+        title="Check your email"
+        description={`If ${email} can be used for a new account, we sent it a link. Open the link to finish creating your account.`}
+        onBack={toSignIn}
+        backLabel="Back to sign in"
+        role="status"
+      >
+        <Button size="lg" className="w-full" onClick={toSignIn}>Go to sign in</Button>
+      </AuthLayout>
+    );
+  }
 
   return (
     <AuthLayout

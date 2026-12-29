@@ -3,7 +3,6 @@ from nova.tools.builtin.send_email import EmailTool
 from nova.tools.builtin.python_executor import PythonExecutorTool
 from nova.tools.builtin.summarize_content import SummarizeTool
 from nova.tools.builtin.web_search import web_search
-from nova.tools.builtin.mail_tracker import mailbox_tracker_graph
 from nova.tools.builtin.generate_report import ReportGeneratorTool
 from nova.tools.builtin.speech_to_text import SpeechToTextTool
 from nova.tools.builtin.visualizers.deep_research_visualizer import DataCollectorVisualizerTool
@@ -60,27 +59,6 @@ def register_default_tools():
         },
     )
     registry.register(
-        mailbox_tracker_graph,
-        metadata={
-            "intent_keywords": [
-                "mail tracker",
-                "mailbox",
-                "inbox",
-                "new mails",
-                "unread emails",
-                "track email",
-                "mark read",
-                "graph mail",
-            ],
-            "success_markers": [
-                "marked_read",
-                "total_found",
-                "tracked_at",
-                "emails",
-            ],
-        },
-    )
-    registry.register(
         SpeechToTextTool(),
         metadata={
             "intent_keywords": ["speech to text", "transcribe", "audio", "voice", "recording", "speech", "dictation", "spoken", "listen"],
@@ -104,5 +82,5 @@ def register_default_tools():
         )
     logger.info(
         "Default tools registered: extract_data_from_file, generate_report, send_email, "
-        "summarize_content, web_search, mailbox_tracker_graph, speech_to_text, data_collector_visualizer"
+        "summarize_content, web_search, speech_to_text, data_collector_visualizer"
     )

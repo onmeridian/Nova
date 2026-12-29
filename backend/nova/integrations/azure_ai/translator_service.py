@@ -1,4 +1,5 @@
 import requests, uuid
+from nova.integrations.azure_ai.credentials import resolve_credentials
 from nova.settings import settings
 from nova.observability.logger import get_logger
 
@@ -7,8 +8,9 @@ logger = get_logger(__name__)
 
 def translate_text(text: str, to_lang: str = "fr", credentials: dict = None):
     creds = credentials or {}
-    key = creds.get("AZURE_TRANSLATOR_KEY") or settings.AZURE_TRANSLATOR_KEY
-    endpoint = creds.get("AZURE_TRANSLATOR_ENDPOINT") or settings.AZURE_TRANSLATOR_ENDPOINT
+    key, endpoint = resolve_credentials(
+        credentials, "AZURE_TRANSLATOR_KEY", "AZURE_TRANSLATOR_ENDPOINT"
+    )
     region = creds.get("AZURE_TRANSLATOR_REGION") or settings.AZURE_TRANSLATOR_REGION
 
 

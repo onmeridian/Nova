@@ -1,16 +1,16 @@
 import azure.cognitiveservices.speech as speechsdk
 import os
 import tempfile
-from nova.settings import settings
+from nova.integrations.azure_ai.credentials import resolve_credentials
 from nova.observability.logger import get_logger
 
 logger = get_logger(__name__)
 
 
 def text_to_speech(text: str, credentials: dict = {}):
-    creds = credentials or {}
-    key = creds.get("AZURE_SPEECH_KEY") or settings.AZURE_SPEECH_KEY
-    region = creds.get("AZURE_SPEECH_REGION") or settings.AZURE_SPEECH_REGION
+    key, region = resolve_credentials(
+        credentials, "AZURE_SPEECH_KEY", "AZURE_SPEECH_REGION"
+    )
 
     if not key or not region:
         logger.error("Azure Speech credentials missing")
@@ -51,9 +51,9 @@ async def speech_to_text(audio_data: bytes, credentials: dict = {},
     import io
     import math
 
-    creds = credentials or {}
-    key = creds.get("AZURE_SPEECH_KEY") or settings.AZURE_SPEECH_KEY
-    region = creds.get("AZURE_SPEECH_REGION") or settings.AZURE_SPEECH_REGION
+    key, region = resolve_credentials(
+        credentials, "AZURE_SPEECH_KEY", "AZURE_SPEECH_REGION"
+    )
 
     if not key or not region:
         logger.error("[STT] Azure Speech credentials missing")

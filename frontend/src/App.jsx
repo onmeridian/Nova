@@ -12,6 +12,7 @@ import Chat from './pages/Chat';
 import Login from './pages/Login';
 import ForgotPassword from './pages/ForgotPassword';
 import ResetPassword from './pages/ResetPassword';
+import VerifyEmail from './pages/VerifyEmail';
 import DocumentationPage from './pages/DocumentationPage';
 import ChatsPage from './features/chats/ChatsPage';
 import { ChatsProvider } from './features/chats/context/ChatsProvider';
@@ -72,6 +73,7 @@ export default function App() {
               <Route path="/signup" element={inApp ? <DesktopHome /> : <Login initialSignup={true} />} />
               <Route path="/forgot-password" element={inApp ? <DesktopHome /> : <ForgotPassword />} />
               <Route path="/reset-password" element={inApp ? <DesktopHome /> : <ResetPassword />} />
+              <Route path="/verify-email" element={inApp ? <DesktopHome /> : <VerifyEmail />} />
               
               {/* Public pages with MainLayout */}
               <Route path="/" element={homeElement} />

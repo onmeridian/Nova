@@ -75,13 +75,3 @@ async def speech_to_text(file_path: str) -> dict[str, Any]:
 async def send_email(recipient: str, subject: str, body: str) -> dict[str, Any]:
     """Send an approved email through the configured provider."""
     return await _call("send_email", {"recipient": recipient, "subject": subject, "body": body})
-
-
-@mcp.tool()
-async def mailbox_tracker_graph(
-    action: str = "fetch_new", subject_contains: str = "", sender_domain: str = "",
-    max_results: int = 10, include_attachments: bool = True, mark_as_read: bool = False,
-    message_id: str = "", target_user: str = "me",
-) -> dict[str, Any]:
-    """Read, search, or mark mailbox messages through Microsoft Graph."""
-    return await _call("mailbox_tracker_graph", locals())

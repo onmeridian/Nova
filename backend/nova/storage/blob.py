@@ -1,4 +1,6 @@
 import logging
+import re
+import uuid
 from io import BytesIO
 from typing import Optional, Dict
 from bson import ObjectId
@@ -8,6 +10,19 @@ from nova.storage.blob_utils import upload_blob_from_file, delete_blob
 from nova.settings import settings
 
 logger = logging.getLogger(__name__)
+
+def _new_blob_name(user_id: str, filename: str | None) -> str:
+    """A unique name in the user's folder, so same-named uploads never replace each other."""
+    base = (filename or "").replace("\\", "/").split("/")[-1]
+    safe = re.sub(r"[^\w.\- ]", "_", base).strip("._ ")[-80:].strip("._ ") or "upload"
+    return f"{user_id}/{uuid.uuid4().hex}_{safe}"
+
+
+def _owns_blob(user_id: str, blob_name: str) -> bool:
+    """True only for a plain path inside the user's own folder."""
+    parts = str(blob_name).replace("\\", "/").split("/")
+    return len(parts) > 1 and parts[0] == str(user_id) and not any(p in ("", ".", "..") for p in parts)
+
 
 async def upload_user_file(user_id: str, file: UploadFile) -> Dict:
     """
@@ -57,7 +72,7 @@ async def upload_user_file(user_id: str, file: UploadFile) -> Dict:
         )
         
     # 2. Upload to Blob Storage
-    blob_name = f"{user_id}/{file.filename}"
+    blob_name = _new_blob_name(user_id, file.filename)
     try:
         print(f"Attempting blob upload: {blob_name}")
         file_url = upload_blob_from_file(blob_name, BytesIO(file_content))
@@ -93,7 +108,8 @@ async def upload_user_file(user_id: str, file: UploadFile) -> Dict:
 async def delete_user_files(user_id: str, files: list):
     """
     Deletes files from blob storage and updates user storage tracking.
-    'files' should be a list of dicts with 'size' and 'blob_name'.
+    'files' should be a list of dicts with 'size' and 'blob_name'. The names come from
+    chat messages the client wrote, so any outside the user's own folder are skipped.
     """
     if not files:
         return
@@ -104,7 +120,9 @@ async def delete_user_files(user_id: str, files: list):
     for f in files:
         blob_name = f.get("blob_name")
         size = f.get("size", 0)
-        if blob_name:
+        if blob_name and not _owns_blob(user_id, blob_name):
+            logger.warning(f"Skipped deleting a file outside the folder of user {user_id}")
+        elif blob_name:
             try:
                 delete_blob(settings.CONTAINER_NAME, blob_name, is_prefix=False)
                 total_freed += size

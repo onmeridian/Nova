@@ -20,5 +20,4 @@ def test_internal_mcp_lists_only_reusable_custom_agent_tools():
         "web_search",
         "speech_to_text",
         "send_email",
-        "mailbox_tracker_graph",
     }

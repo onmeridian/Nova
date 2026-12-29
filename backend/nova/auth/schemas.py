@@ -46,6 +46,12 @@ class TokenResponse(BaseModel):
     token_type: str = "bearer"
 
 
+class VerifyEmailRequest(BaseModel):
+    """The emailed token, plus the password chosen at sign-up."""
+    token: str = Field(min_length=1, max_length=500)
+    password: str = Field(min_length=1, max_length=72)
+
+
 class RefreshTokenRequest(BaseModel):
     """Schema for token refresh."""
     refresh_token: str

@@ -106,9 +106,10 @@ async def list_artifacts(
     artifact_type: Optional[ArtifactType] = Query(default=None),
     current_user: dict = Depends(get_current_user),
 ):
-    """List artifacts managed by the user, published by others, or both."""
+    """List artifacts managed by the user, shared with them, or both."""
     return await list_artifacts_for_user(
         str(current_user["_id"]),
+        user_email=current_user.get("email"),
         scope=scope,
         artifact_type=artifact_type,
         base_url=_extract_base_url(request),
@@ -130,6 +131,7 @@ async def get_shared_artifact(
     return await get_artifact_by_share_token(
         share_token,
         viewer_user_id=viewer_id,
+        viewer_email=current_user.get("email") if current_user else None,
         base_url=_extract_base_url(request),
     )
 
@@ -143,10 +145,11 @@ async def get_artifact_detail(
     request: Request,
     current_user: dict = Depends(get_current_user),
 ):
-    """Fetch an artifact by ID. Unpublished artifacts are visible only to the owner."""
+    """Fetch an artifact by ID, for its owner or someone a published one is shared with."""
     return await get_artifact(
         artifact_id,
         str(current_user["_id"]),
+        user_email=current_user.get("email"),
         base_url=_extract_base_url(request),
     )
 
@@ -161,7 +164,7 @@ async def edit_artifact(
     request: Request,
     current_user: dict = Depends(get_current_user),
 ):
-    """Edit an artifact (owner always allowed; others only when mode is editable)."""
+    """Edit an artifact (the owner, or people it is shared with when mode is editable)."""
     user_id = str(current_user["_id"])
     return await update_artifact(
         artifact_id,
@@ -170,6 +173,7 @@ async def edit_artifact(
         editor_id=user_id,
         editor_name=_user_display_name(current_user),
         actor_user_id=user_id,
+        actor_email=current_user.get("email"),
         base_url=_extract_base_url(request),
     )
 
@@ -268,7 +272,9 @@ async def get_artifact_versions_endpoint(
     current_user: dict = Depends(get_current_user),
 ):
     """List full version history (who edited and when) newest first."""
-    return await list_artifact_versions(artifact_id, str(current_user["_id"]))
+    return await list_artifact_versions(
+        artifact_id, str(current_user["_id"]), current_user.get("email")
+    )
 
 
 @router.get(
@@ -281,7 +287,9 @@ async def get_artifact_version_endpoint(
     current_user: dict = Depends(get_current_user),
 ):
     """Fetch a specific historical version snapshot."""
-    return await get_artifact_version(artifact_id, version, str(current_user["_id"]))
+    return await get_artifact_version(
+        artifact_id, version, str(current_user["_id"]), current_user.get("email")
+    )
 
 
 # ── Agent-created artifact routes ─────────────────────────────────────────

@@ -51,7 +51,6 @@ ALLOWED_CUSTOM_TOOLS = {
     "send_email",
     "summarize_content",
     "web_search",
-    "mailbox_tracker_graph",
     "speech_to_text",
 }
 
@@ -63,6 +62,29 @@ def _allowed_custom_tools() -> set[str]:
     if settings.ENABLE_ADVANCED_WEB_TOOL:
         tools.add("data_collector_visualizer")
     return tools
+
+
+def _without_retired_tools(agent: dict[str, Any]) -> dict[str, Any]:
+    """Drop tools Nova no longer ships, so an agent that had one can still be edited."""
+    from nova.tools.catalog.capability_seed import RETIRED_TOOL_IDS
+
+    cleaned = dict(agent)
+    if cleaned.get("tools"):
+        cleaned["tools"] = [t for t in cleaned["tools"] if t not in RETIRED_TOOL_IDS]
+    if cleaned.get("tool_refs"):
+        cleaned["tool_refs"] = [r for r in cleaned["tool_refs"] if r.get("tool_id") not in RETIRED_TOOL_IDS]
+    if cleaned.get("tool_governance"):
+        cleaned["tool_governance"] = {
+            tool_id: policy for tool_id, policy in cleaned["tool_governance"].items()
+            if tool_id not in RETIRED_TOOL_IDS
+        }
+    if cleaned.get("crew_roles"):
+        cleaned["crew_roles"] = [
+            {**role, "assigned_tools": [t for t in role.get("assigned_tools") or [] if t not in RETIRED_TOOL_IDS]}
+            for role in cleaned["crew_roles"]
+        ]
+    return cleaned
+
 
 PREBUILT_AGENTS = (
     {
@@ -937,7 +959,7 @@ async def update_custom_agent(
     tenant_id: Optional[str] = None,
 ) -> dict:
     oid = _safe_object_id(agent_id, "agent id")
-    update = request.model_dump(exclude_none=True)
+    update = _without_retired_tools(request.model_dump(exclude_none=True))
     if not update:
         raise HTTPException(status_code=400, detail="No fields provided")
     if "tools" in update and not settings.ENABLE_GOVERNED_TOOL_RUNTIME:
@@ -961,7 +983,7 @@ async def update_custom_agent(
     if "name" in update:
         update["name"] = update["name"].strip()
     if check_tools:
-        candidate = _validate_blueprint({**existing, **update})
+        candidate = _validate_blueprint({**_without_retired_tools(existing), **update})
         update["tool_metadata"] = await _validate_active_tool_refs(
             candidate, authenticated_user_id=user_id
         )

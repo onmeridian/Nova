@@ -122,7 +122,7 @@ export default function Artifacts() {
           title={scope === 'mine' ? 'No artifacts of this type' : 'Nothing shared yet'}
           description={scope === 'mine'
             ? 'Create one here, or publish any reply from a chat.'
-            : 'Artifacts published by other people and their agents appear here.'}
+            : 'Artifacts that other people share with your email address appear here.'}
           action={scope === 'mine' && <Button onClick={() => setCreateType(typeFilter)}><Plus size={16} /> New artifact</Button>}
         />
       ) : (
@@ -156,8 +156,8 @@ export default function Artifacts() {
                   <button
                     type="button"
                     onClick={() => handleCopyLink(artifact)}
-                    title="Copy share link"
-                    aria-label="Copy share link"
+                    title="Copy link"
+                    aria-label="Copy link"
                     className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-border text-text-secondary hover:text-text-primary hover:border-primary/50 cursor-pointer"
                   >
                     {copiedId === artifact.artifact_id ? <Check size={13} className="text-emerald-500" /> : <Copy size={13} />}

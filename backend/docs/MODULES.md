@@ -142,7 +142,6 @@ send_email
 execute_python
 summarize_content
 web_search
-mailbox_tracker_graph
 speech_to_text
 data_collector_visualizer
 ```

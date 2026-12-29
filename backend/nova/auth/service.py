@@ -1,4 +1,5 @@
 import uuid
+from functools import lru_cache
 import asyncio
 import hashlib
 import secrets
@@ -16,6 +17,30 @@ from nova.auth.token_revocation import is_token_revoked
 logger = get_logger(__name__)
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+
+EMAIL_VERIFICATION_HOURS = 24
+_BAD_CREDENTIALS = "Invalid email or password"
+
+
+@lru_cache(maxsize=1)
+def _unknown_user_hash() -> str:
+    """Checked when an email is unknown, so the reply takes as long as for a real account."""
+    return pwd_context.hash(secrets.token_urlsafe(32))
+
+
+def _hash_token(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def signup_block_reason(email: str) -> str | None:
+    """Why this address may not register, or None when it may."""
+    if settings.SIGNUP_EMAIL_DOMAINS:
+        domain = email.strip().lower().rpartition("@")[2]
+        if domain not in settings.SIGNUP_EMAIL_DOMAINS:
+            return "Use your company email address to sign up."
+    elif settings.APP_ENV == "production":
+        return "Sign-up is closed. Ask your administrator for access."
+    return None
 
 
 def hash_password(password: str) -> str:
@@ -82,19 +107,46 @@ def create_refresh_token(data: dict) -> str:
         algorithm=settings.JWT_ALGORITHM
     )
 
-async def register_user(name: str, email: str, password: str) -> dict:
-    """Register a new user in MongoDB."""
+async def register_user(name: str, email: str, password: str) -> str | None:
+    """Register a new user in MongoDB.
+
+    Returns the token to email when the address must be confirmed first. Then a taken
+    address returns None instead of an error, so sign-up does not reveal who has an account.
+    """
     users = get_users_collection()
+    verify = settings.REQUIRE_EMAIL_VERIFICATION
+    verification: dict = {}
+    raw_token = None
+    if verify:
+        raw_token = secrets.token_urlsafe(32)
+        verification = {
+            "email_verified": False,
+            "email_verification_token_hash": _hash_token(raw_token),
+            "email_verification_expires_at": datetime.now(timezone.utc)
+            + timedelta(hours=EMAIL_VERIFICATION_HOURS),
+        }
+    password_hash = hash_password(password)
 
     # Check if user already exists
     existing = await users.find_one({"email": email.lower()})
     if existing:
-        raise ValueError("A user with this email already exists")
+        if not verify:
+            raise ValueError("A user with this email already exists")
+        if existing.get("email_verified") is not False:
+            return None
+        # Nobody has confirmed this address yet, so the latest sign-up replaces it. This
+        # also re-sends a lost email, and stops someone from reserving another's address.
+        replaced = await users.update_one(
+            {"_id": existing["_id"], "email_verified": False},
+            {"$set": {"name": name, "password": password_hash, **verification}},
+        )
+        return raw_token if replaced.modified_count else None
 
     user_doc = {
         "name": name,
         "email": email.lower(),
-        "password": hash_password(password),
+        "password": password_hash,
+        **verification,
         "created_at": datetime.now(timezone.utc).isoformat(),
         "hit_counts": {
             "openai": 0,
@@ -120,9 +172,36 @@ async def register_user(name: str, email: str, password: str) -> dict:
         "storage_limit_bytes": 500 * 1024 * 1024,
     }
 
-    result = await users.insert_one(user_doc)
-    user_doc["_id"] = result.inserted_id
-    return user_doc
+    await users.insert_one(user_doc)
+    return raw_token
+
+
+async def verify_email(token: str, password: str) -> None:
+    """Confirm a new account's address.
+
+    The password is needed too: whoever registered someone else's address does not have
+    the token, and the real owner of the address does not have that password.
+    """
+    users = get_users_collection()
+    query = {
+        "email_verified": False,
+        "email_verification_token_hash": _hash_token(token),
+        "email_verification_expires_at": {"$gt": datetime.now(timezone.utc)},
+    }
+    user = await users.find_one(query)
+    if not user:
+        raise ValueError("The confirmation link is invalid or has expired.")
+    if not verify_password(password, user["password"]):
+        raise PermissionError("That password does not match the one chosen at sign-up.")
+    result = await users.update_one(
+        {"_id": user["_id"], **query},
+        {
+            "$set": {"email_verified": True},
+            "$unset": {"email_verification_token_hash": "", "email_verification_expires_at": ""},
+        },
+    )
+    if result.modified_count != 1:
+        raise ValueError("The confirmation link is invalid or has expired.")
 
 
 def issue_tokens(user: dict) -> dict:
@@ -142,10 +221,14 @@ async def authenticate_user(email: str, password: str) -> dict:
     user = await users.find_one({"email": email.lower()})
 
     if not user:
-        raise ValueError("User not registered")
+        verify_password(password, _unknown_user_hash())
+        raise ValueError(_BAD_CREDENTIALS)
 
     if not verify_password(password, user["password"]):
-        raise ValueError("Invalid email or password")
+        raise ValueError(_BAD_CREDENTIALS)
+
+    if user.get("email_verified") is False:
+        raise ValueError("Confirm your email address first, using the link we sent you.")
 
     return {
         **issue_tokens(user),
@@ -312,9 +395,12 @@ async def reset_password(token: str, new_password: str) -> None:
             "password_reset_expires_at": {"$gt": now},
         },
         {
-            "$set": {"password": hash_password(new_password)},
+            # The reset link was emailed, so using it also confirms the address.
+            "$set": {"password": hash_password(new_password), "email_verified": True},
             "$inc":{"token_version": 1},
             "$unset": {
+                "email_verification_token_hash": "",
+                "email_verification_expires_at": "",
                 "password_reset_token_hash": "",
                 "password_reset_expires_at": "",
             },

@@ -1,15 +1,15 @@
 from azure.ai.formrecognizer import DocumentAnalysisClient
 from azure.core.credentials import AzureKeyCredential
-from nova.settings import settings
+from nova.integrations.azure_ai.credentials import resolve_credentials
 from nova.observability.logger import get_logger
 
 logger = get_logger(__name__)
 
 
 async def analyze_document(file_data: bytes, credentials: dict = None):
-    creds = credentials or {}
-    endpoint = creds.get("AZURE_DOCUMENT_ENDPOINT") or settings.AZURE_DOCUMENT_ENDPOINT
-    key = creds.get("AZURE_DOCUMENT_API_KEY") or settings.AZURE_DOCUMENT_API_KEY
+    endpoint, key = resolve_credentials(
+        credentials, "AZURE_DOCUMENT_ENDPOINT", "AZURE_DOCUMENT_API_KEY"
+    )
 
     if not endpoint or not key:
         logger.error("Azure Document Intelligence credentials missing")

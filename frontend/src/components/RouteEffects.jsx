@@ -17,6 +17,7 @@ const TITLES = {
   '/signup': 'Create Account',
   '/forgot-password': 'Forgot Password',
   '/reset-password': 'Reset Password',
+  '/verify-email': 'Confirm Email',
 };
 
 /** Per-route tab title, and start each new page at the top. */

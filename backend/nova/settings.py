@@ -120,6 +120,18 @@ class Settings:
     DEFAULT_USER_EMAIL: str = os.getenv("DEFAULT_USER_EMAIL", "")
     DEFAULT_USER_PASSWORD: str = os.getenv("DEFAULT_USER_PASSWORD", "")
 
+    # Sign-up: which company email domains may register, and whether each address must be
+    # confirmed by email first. In production, sign-up stays closed until domains are set.
+    SIGNUP_EMAIL_DOMAINS: tuple[str, ...] = tuple(
+        value.strip().lower().lstrip("@")
+        for value in os.getenv("SIGNUP_EMAIL_DOMAINS", "").split(",")
+        if value.strip()
+    )
+    REQUIRE_EMAIL_VERIFICATION: bool = (
+        os.getenv("REQUIRE_EMAIL_VERIFICATION")
+        or ("true" if os.getenv("APP_ENV", "").strip().lower() == "production" else "false")
+    ).strip().lower() == "true"
+
     # High-risk tools
     ENABLE_UNSAFE_PYTHON_TOOL: bool = (
         os.getenv("ENABLE_UNSAFE_PYTHON_TOOL", "false").lower() == "true"

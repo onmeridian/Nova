@@ -179,7 +179,6 @@ Enabled migrated tools:
 - `send_email`
 - `summarize_content`
 - `web_search`
-- `mailbox_tracker_graph`
 - `speech_to_text`
 
 `execute_python` code is present for parity but disabled by default because a

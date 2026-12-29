@@ -242,11 +242,11 @@ async def test_openai_service_routes_general_chats_to_anthropic_and_ollama(monke
 
 def test_azure_foundry_anthropic_endpoint_and_deployment_name(monkeypatch):
     monkeypatch.setenv("LLM_PROVIDER", "anthropic")
-    monkeypatch.setenv("ANTHROPIC_ENDPOINT", "https://agenticainew.services.ai.azure.com/anthropic/")
+    monkeypatch.setenv("ANTHROPIC_ENDPOINT", "https://example.services.ai.azure.com/anthropic/")
     monkeypatch.setenv("ANTHROPIC_DEPLOYMENT_NAME", "claude-opus-5-5")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-foundry-key")
 
     cfg = llm_settings.get_anthropic_settings()
-    assert cfg["base_url"] == "https://agenticainew.services.ai.azure.com/anthropic"
+    assert cfg["base_url"] == "https://example.services.ai.azure.com/anthropic"
     assert cfg["model"] == "claude-opus-5-5"
     assert cfg["api_key"] == "sk-foundry-key"

@@ -32,6 +32,7 @@ export async function apiLogin(email, password) {
 /**
  * Register a new account. The backend returns a confirmation message, NOT
  * tokens, so callers must log in afterwards to obtain a session (see Login.jsx).
+ * `status: 'verification_required'` means the emailed link must be used first.
  */
 export async function apiSignup(name, email, password) {
   const res = await fetch(`${API_BASE}/api/auth/register`, {
@@ -45,6 +46,22 @@ export async function apiSignup(name, email, password) {
     throw new Error(parseApiErrorDetail(err) || 'Signup failed');
   }
 
+  return res.json();
+}
+
+/** Confirm a new account with the emailed token and the password chosen at sign-up. */
+export async function apiVerifyEmail(token, password) {
+  const res = await fetch(`${API_BASE}/api/auth/verify-email`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token, password }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    const error = new Error(parseApiErrorDetail(err) || 'Could not confirm your email. Please try again.');
+    error.status = res.status;
+    throw error;
+  }
   return res.json();
 }
 

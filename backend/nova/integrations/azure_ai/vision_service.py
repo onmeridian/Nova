@@ -1,16 +1,16 @@
 from azure.ai.vision.imageanalysis import ImageAnalysisClient
 from azure.ai.vision.imageanalysis.models import VisualFeatures
 from azure.core.credentials import AzureKeyCredential
-from nova.settings import settings
+from nova.integrations.azure_ai.credentials import resolve_credentials
 from nova.observability.logger import get_logger
 
 logger = get_logger(__name__)
 
 
 def analyze_image(image_data: bytes, credentials: dict = None):
-    creds = credentials or {}
-    endpoint = creds.get("AZURE_VISION_ENDPOINT") or settings.AZURE_VISION_ENDPOINT
-    key = creds.get("AZURE_VISION_API_KEY") or settings.AZURE_VISION_API_KEY
+    endpoint, key = resolve_credentials(
+        credentials, "AZURE_VISION_ENDPOINT", "AZURE_VISION_API_KEY"
+    )
 
     if not endpoint or not key:
         logger.error("Azure Vision credentials missing")

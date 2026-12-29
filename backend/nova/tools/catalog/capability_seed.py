@@ -48,6 +48,10 @@ OBSOLETE_PREBUILT_TOOL_IDS = {
     "generate_job_description", "query_uploaded_dataset",
 }
 
+# Mailbox Tracker read any mailbox through the platform's own Microsoft sign-in, with no
+# check that it belonged to the user. Bring it back only with each person's own sign-in.
+RETIRED_TOOL_IDS = {"mailbox_tracker_graph"}
+
 
 def _object_schema(
     properties: dict[str, Any], required: list[str] | None = None
@@ -126,7 +130,7 @@ def build_code_owned_capabilities() -> list[tuple[CapabilityRecord, str]]:
 
     tool_names = [
         "extract_data_from_file", "summarize_content", "generate_report",
-        "web_search", "speech_to_text", "send_email", "mailbox_tracker_graph",
+        "web_search", "speech_to_text", "send_email",
     ]
     server = CapabilityRecord(
         kind=CapabilityKind.MCP_SERVER,
@@ -174,7 +178,6 @@ def build_code_owned_capabilities() -> list[tuple[CapabilityRecord, str]]:
         _tool("web_search", "Web Search", "Search the public web or scrape an approved public URL.", "research", "nova.tools.builtin.web_search.web_search", _object_schema({"query": _string("Search query"), "action": {"type": "string", "enum": ["search", "scrape"], "default": "search"}, "target_url": _string("Public URL for scrape mode"), "region": _string("Search region"), "max_results": {"type": "integer", "minimum": 1, "maximum": 50, "default": 8}, "checkin": _string("Check-in date"), "checkout": _string("Check-out date"), "strict_mode": {"type": "boolean", "default": True}, "evidence_depth": {"type": "integer", "minimum": 0, "maximum": 10, "default": 3}}), timeout=180),
         _tool("speech_to_text", "Speech to Text", "Transcribe an authorized uploaded audio file.", "media", "nova.tools.builtin.speech_to_text.SpeechToTextTool", _object_schema({"file_path": _string("Broker-resolved authorized audio path")}, ["file_path"]), risk=RiskLevel.SENSITIVE_READ, supports_files=True, timeout=600),
         _tool("send_email", "Send Email", "Send an email through the configured provider.", "communication", "nova.tools.builtin.send_email.EmailTool", _object_schema({"recipient": _string("Recipient email address"), "subject": _string("Email subject"), "body": _string("Email body")}, ["recipient", "subject", "body"]), risk=RiskLevel.WRITE, timeout=60),
-        _tool("mailbox_tracker_graph", "Mailbox Tracker", "Read, search, or mark messages through Microsoft Graph.", "communication", "nova.tools.builtin.mail_tracker.MailboxTrackerGraphTool", _object_schema({"action": {"type": "string", "enum": ["fetch_new", "search", "mark_read"]}, "subject_contains": _string("Subject filter"), "sender_domain": _string("Sender-domain filter"), "max_results": {"type": "integer", "minimum": 1, "maximum": 50}, "include_attachments": {"type": "boolean"}, "mark_as_read": {"type": "boolean"}, "message_id": _string("Message ID for mark_read"), "target_user": _string("Authorized mailbox")}), risk=RiskLevel.WRITE, supports_files=True, timeout=120),
     ])
     return records
 
@@ -302,6 +305,7 @@ async def seed_code_owned_capabilities() -> None:
 
     await CapabilityCatalog.reject_obsolete_approved_seeds(OBSOLETE_PREBUILT_TOOL_IDS)
     await CapabilityCatalog.reject_obsolete_policy_seed("tenant_isolation")
+    await CapabilityCatalog.retire_code_owned_tools(RETIRED_TOOL_IDS)
     for record, implementation_ref in build_code_owned_capabilities():
         await CapabilityCatalog.seed_code_owned(
             record, implementation_ref=implementation_ref

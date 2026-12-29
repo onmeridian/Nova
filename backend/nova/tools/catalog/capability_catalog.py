@@ -295,6 +295,32 @@ class CapabilityCatalog:
         return int(result.modified_count)
 
     @classmethod
+    async def retire_code_owned_tools(cls, capability_ids: Iterable[str]) -> int:
+        """Switch off built-in tools that Nova no longer ships, in catalogs seeded earlier."""
+        now = _utcnow()
+        try:
+            result = await cls.collection().update_many(
+                {
+                    "kind": CapabilityKind.TOOL.value,
+                    "capability_id": {"$in": sorted(capability_ids)},
+                    "code_owned": True,
+                    "status": {"$ne": CapabilityStatus.RETIRED.value},
+                },
+                {
+                    "$set": {
+                        "status": CapabilityStatus.RETIRED.value,
+                        "updated_at": now,
+                        "updated_by": "system-migration",
+                        "lifecycle_reason": "Tool removed for security reasons",
+                    },
+                    "$inc": {"revision": 1},
+                },
+            )
+        except PyMongoError as exc:
+            raise CapabilityCatalogUnavailable("Tool retirement failed") from exc
+        return int(result.modified_count)
+
+    @classmethod
     async def reject_obsolete_policy_seed(cls, capability_id: str) -> int:
         """Disable the approved code-owned tenant policy replaced by agent assignment."""
         now = _utcnow()

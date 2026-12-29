@@ -151,6 +151,9 @@ _PAIRED_CREDENTIAL_GROUPS: tuple[tuple[str, ...], ...] = (
     ("AZURE_LANGUAGE_ENDPOINT", "AZURE_LANGUAGE_API_KEY"),
     ("AZURE_VIDEO_VISION_ENDPOINT", "AZURE_VIDEO_VISION_API_KEY"),
     ("AZURE_TRANSLATOR_ENDPOINT", "AZURE_TRANSLATOR_KEY"),
+    # The region picks the host the key is sent to, so it counts as an address.
+    ("AZURE_SPEECH_REGION", "AZURE_SPEECH_KEY"),
+    ("AZURE_VIDEO_SPEECH_REGION", "AZURE_VIDEO_SPEECH_KEY"),
 )
 
 
